@@ -463,3 +463,33 @@
         document.addEventListener('DOMContentLoaded', () => {
             const lockedCards = document.querySelectorAll('.glass-card-locked');
             const toast = document.getElementById('toast');
+            let toastTimeout;
+
+            // Show glitch warning toast when user clicks locked level
+            lockedCards.forEach(card => {
+                card.addEventListener('click', () => {
+                    clearTimeout(toastTimeout);
+                    toast.classList.remove('opacity-0');
+                    toast.classList.add('opacity-100');
+
+                    // Audio feedback (synthetic beep using Web Audio API)
+                    try {
+                        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                        const osc = ctx.createOscillator();
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(150, ctx.currentTime);
+                        osc.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 0.1);
+                    } catch (e) {}
+
+                    toastTimeout = setTimeout(() => {
+                        toast.classList.remove('opacity-100');
+                        toast.classList.add('opacity-0');
+                    }, 2500);
+                });
+            });
+        });
+    </script>
+</body>
+</html>
