@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>終極猜拳大賽 - 8人淘汰賽</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts: Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- 載入 Tone.js 用於合成遊戲音效 (無外部音效檔) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #f0f4ff 0%, #e0e7ff 50%, #fae8ff 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* 出拳搖晃動畫 */
+        @keyframes shake {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            25% { transform: translateY(-20px) rotate(-10deg); }
+            50% { transform: translateY(0) rotate(0deg); }
+            75% { transform: translateY(-20px) rotate(10deg); }
+        }
+        .animate-shake {
+            animation: shake 0.45s ease-in-out infinite;
+        }
+
+        /* 結果彈跳動畫 */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.15); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* 樹狀圖連接線樣式 */
+        .bracket-card {
+            transition: all 0.3s ease;
+        }
+        .bracket-card.active-match {
+            box-shadow: 0 0 0 3px #6366f1, 0 10px 15px -3px rgba(99, 102, 241, 0.3);
+            transform: scale(1.02);
+        }
+
+        /* 按鈕立體感 */
+        .choice-btn {
+            transition: all 0.15s ease;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.12);
+        }
+        .choice-btn:hover:not(:disabled) {
+            transform: translateY(-3px);
+            box-shadow: 0 9px 0 rgba(0, 0, 0, 0.12);
+        }
+        .choice-btn:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12);
+        }
+
+        /* 彩帶畫布 */
+        #confetti-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased pb-12">
+
+    <!-- 慶祝彩帶畫布 -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- 頂部導覽列與標題 -->
+    <header class="bg-white/80 backdrop-blur-md shadow-sm sticky top-0 z-30 border-b border-indigo-100">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-2xl shadow-md">
+                    🏆
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600">
+                        終極猜拳大賽
+                    </h1>
+                    <p class="text-xs text-slate-500 font-medium">8人單敗淘汰制・挑戰最強拳王</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button id="toggle-sound-btn" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition flex items-center gap-1.5" title="切換音效">
+                    <span id="sound-icon">🔊</span>
+                    <span class="hidden sm:inline" id="sound-text">音效開啟</span>
+                </button>
+                <button id="restart-season-btn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition flex items-center gap-1.5">
+                    <span>🔄</span>
+                    <span>新賽季</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 mt-6 space-y-6">
+
+        <!-- 計分板與戰績紀錄 -->
+        <section class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-emerald-100 flex items-center gap-3">
+                <div class="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl font-bold">
+                    ✓
+                </div>
+                <div>
+                    <p class="text-xs font-bold text-slate-400 uppercase">總勝場</p>
+                    <p id="stat-wins" class="text-2xl font-black text-emerald-600">0</p>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-rose-100 flex items-center gap-3">
+                <div class="w-12 h-12 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl font-bold">
+                    ✕
+                </div>
+                <div>
+                    <p class="text-xs font-bold text-slate-400 uppercase">總敗場</p>
+                    <p id="stat-losses" class="text-2xl font-black text-rose-600">0</p>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-amber-100 flex items-center gap-3">
+                <div class="w-12 h-12 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl font-bold">
+                    ＝
+                </div>
+                <div>
+                    <p class="text-xs font-bold text-slate-400 uppercase">平手次數</p>
+                    <p id="stat-draws" class="text-2xl font-black text-amber-600">0</p>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-indigo-100 flex items-center gap-3">
+                <div class="w-12 h-12 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-2xl font-bold">
+                    🔥
+                </div>
+                <div>
+                    <p class="text-xs font-bold text-slate-400 uppercase">最高連勝</p>
+                    <p id="stat-max-streak" class="text-2xl font-black text-indigo-600">0</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 對戰區 (主舞台) -->
+        <section id="arena-section" class="bg-white rounded-3xl shadow-lg border border-indigo-100 overflow-hidden">
+            <!-- 狀態列 -->
+            <div class="bg-gradient-to-r from-indigo-600 via-purple-600 to-fuchsia-600 px-6 py-3 flex flex-wrap items-center justify-between text-white gap-2">
+                <div class="flex items-center gap-2">
+                    <span id="round-badge" class="px-3 py-1 rounded-full bg-white/20 text-xs font-bold tracking-wider">八強賽</span>
+                    <span id="match-title" class="font-bold text-sm sm:text-base">準備迎接你的第一場對決！</span>
+                </div>
+                <div id="current-streak-badge" class="hidden px-3 py-1 rounded-full bg-amber-400 text-amber-950 text-xs font-black">
+                    🔥 連勝中: 0
+                </div>
+            </div>
+
+            <!-- 舞台內容 -->
+            <div class="p-6 sm:p-8">
+                <!-- 對手與玩家展示區 -->
+                <div class="grid grid-cols-1 sm:grid-cols-11 items-center gap-6">
+                    
+                    <!-- 玩家側 -->
+                    <div class="sm:col-span-5 flex flex-col items-center">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="text-2xl">😎</span>
+                            <span class="font-black text-lg text-indigo-900">你 (玩家)</span>
+                            <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-bold">挑戰者</span>
+                        </div>
+                        <div id="player-hand-box" class="w-36 h-36 sm:w-44 sm:h-44 rounded-3xl bg-indigo-50 border-4 border-indigo-200 flex items-center justify-center text-7xl sm:text-8xl shadow-inner select-none transition-colors">
+                            ✊
+                        </div>
+                        <p id="player-choice-label" class="mt-3 text-sm font-bold text-slate-500 h-5">請選擇你的出拳</p>
+                    </div>
+
+                    <!-- 中央 VS / 結果顯示 -->
+                    <div class="sm:col-span-1 flex flex-col items-center justify-center">
+                        <div id="vs-display" class="text-3xl font-black text-slate-300 italic select-none">VS</div>
+                        <div id="countdown-display" class="hidden text-5xl font-black text-indigo-600 animate-pop">3</div>
+                    </div>
+
+                    <!-- 電腦對手側 -->
+                    <div class="sm:col-span-5 flex flex-col items-center">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span id="cpu-avatar" class="text-2xl">🤖</span>
+                            <span id="cpu-name" class="font-black text-lg text-rose-900">等待對手</span>
+                            <span id="cpu-trait" class="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">個性</span>
+                        </div>
+                        <div id="cpu-hand-box" class="w-36 h-36 sm:w-44 sm:h-44 rounded-3xl bg-rose-50 border-4 border-rose-200 flex items-center justify-center text-7xl sm:text-8xl shadow-inner select-none transition-colors">
+                            ❓
+                        </div>
+                        <p id="cpu-choice-label" class="mt-3 text-sm font-bold text-slate-500 h-5">準備出拳</p>
+                    </div>
+                </div>
+
+                <!-- 結果橫幅 (勝負提示) -->
+                <div id="result-banner" class="hidden mt-6 p-4 rounded-2xl text-center font-black text-xl sm:text-2xl animate-pop">
+                    <!-- 動態填入文字 -->
+                </div>
+
+                <!-- 出拳控制區 -->
+                <div id="controls-area" class="mt-8">
+                    <p class="text-center text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">點擊下方圖示出拳</p>
+                    <div class="grid grid-cols-3 gap-3 sm:gap-6 max-w-lg mx-auto">
+                        <button data-choice="rock" class="choice-btn bg-white hover:bg-amber-50 border-2 border-amber-300 rounded-2xl py-4 sm:py-5 flex flex-col items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="text-4xl sm:text-5xl">✊</span>
+                            <span class="font-black text-amber-800 text-sm sm:text-base">石頭</span>
+                        </button>
+                        <button data-choice="paper" class="choice-btn bg-white hover:bg-sky-50 border-2 border-sky-300 rounded-2xl py-4 sm:py-5 flex flex-col items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="text-4xl sm:text-5xl">✋</span>
+                            <span class="font-black text-sky-800 text-sm sm:text-base">布</span>
+                        </button>
+                        <button data-choice="scissors" class="choice-btn bg-white hover:bg-rose-50 border-2 border-rose-300 rounded-2xl py-4 sm:py-5 flex flex-col items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="text-4xl sm:text-5xl">✌️</span>
+                            <span class="font-black text-rose-800 text-sm sm:text-base">剪刀</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 賽後按鈕 (晉級 / 淘汰 / 重新開始) -->
+                <div id="action-buttons" class="hidden mt-8 flex justify-center gap-4">
+                    <button id="next-match-btn" class="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-black text-lg shadow-lg transition transform hover:-translate-y-0.5">
+                        進入下一輪 ▶
+                    </button>
+                    <button id="retry-btn" class="hidden px-8 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-lg shadow-lg transition transform hover:-translate-y-0.5">
+                        再挑戰一次 🔄
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 淘汰賽對戰樹狀圖 -->
+        <section class="bg-white rounded-3xl shadow-md border border-slate-100 p-5 sm:p-6">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                    <span>📊</span> 淘汰賽對戰樹狀圖
+                </h2>
+                <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span> 你的位置</span>
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 晉級者</span>
+                </div>
+            </div>
+
+            <!-- 響應式橫向捲動容器 (小螢幕可滑動查看完整樹狀圖) -->
+            <div class="overflow-x-auto pb-2">
+                <div class="min-w-[680px] grid grid-cols-4 gap-4 items-center">
+                    
+                    <!-- 第一欄：八強賽 (Quarter-finals) -->
+                    <div class="space-y-4">
+                        <div class="text-center text-xs font-black text-slate-400 uppercase tracking-wider mb-1">八強賽 (QF)</div>
+                        <div id="qf-0" class="bracket-slot"></div>
+                        <div id="qf-1" class="bracket-slot"></div>
+                        <div id="qf-2" class="bracket-slot"></div>
+                        <div id="qf-3" class="bracket-slot"></div>
+                    </div>
+
+                    <!-- 第二欄：四強賽 (Semi-finals) -->
+                    <div class="space-y-20">
+                        <div class="text-center text-xs font-black text-slate-400 uppercase tracking-wider mb-1">四強賽 (SF)</div>
+                        <div id="sf-0" class="bracket-slot"></div>
+                        <div id="sf-1" class="bracket-slot"></div>
+                    </div>
+
+                    <!-- 第三欄：決賽 (Final) -->
+                    <div class="space-y-4">
+                        <div class="text-center text-xs font-black text-slate-400 uppercase tracking-wider mb-1">總決賽 (F)</div>
+                        <div id="final-0" class="bracket-slot"></div>
+                    </div>
+
+                    <!-- 第四欄：冠軍 (Champion) -->
+                    <div class="flex flex-col items-center justify-center">
+                        <div class="text-center text-xs font-black text-amber-500 uppercase tracking-wider mb-2">👑 大賽冠軍</div>
+                        <div id="champion-slot" class="w-full p-4 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/50 text-center">
+                            <span class="text-3xl block mb-1">🏆</span>
+                            <span class="text-sm font-bold text-amber-700/70">尚未誕生</span>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 奪冠慶祝彈窗 (Modal) -->
+    <div id="victory-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-md w-full p-8 text-center shadow-2xl border-4 border-amber-300 animate-pop relative overflow-hidden">
+            <div class="text-7xl mb-4">🏆</div>
+            <h2 class="text-3xl font-black text-amber-600 mb-2">恭喜奪得總冠軍！</h2>
+            <p class="text-slate-600 font-medium mb-6">你在 8 人終極猜拳大賽中過關斬將，展現了無與倫比的運氣與心理戰實力！</p>
+            
+            <div class="bg-amber-50 rounded-2xl p-4 mb-6 grid grid-cols-2 gap-3 text-sm font-bold text-amber-900">
+                <div>本季勝場：<span id="modal-wins" class="text-lg text-emerald-600">0</span></div>
+                <div>本季平手：<span id="modal-draws" class="text-lg text-amber-600">0</span></div>
+            </div>
+
+            <button id="modal-restart-btn" class="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-lg shadow-lg transition">
+                🎉 開啟新賽季！
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 終極猜拳大賽核心邏輯
+         */
+
+        // 1. 遊戲常數與資料設定
+        const CHOICES = {
+            rock: { name: '石頭', emoji: '✊', beats: 'scissors' },
+            paper: { name: '布', emoji: '✋', beats: 'rock' },
+            scissors: { name: '剪刀', emoji: '✌️', beats: 'paper' }
+        };
+        const CHOICE_KEYS = ['rock', 'paper', 'scissors'];
+
+        // 7 位不同個性的電腦對手
+        const CPU_PROFILES = [
+            { id: 'cpu1', name: '石頭狂熱者', avatar: '🗿', trait: '愛出石頭', strategy: 'prefer_rock' },
+            { id: 'cpu2', name: '剪刀手艾德', avatar: '✂️', trait: '愛出剪刀', strategy: 'prefer_scissors' },
+            { id: 'cpu3', name: '布達大師', avatar: '🧘', trait: '愛出布', strategy: 'prefer_paper' },
+            { id: 'cpu4', name: '完全隨機哥', avatar: '🎲', trait: '隨機出拳', strategy: 'random' },
+            { id: 'cpu5', name: '跟風小精靈', avatar: '🧚', trait: '模仿上一拳', strategy: 'copycat' },
+            { id: 'cpu6', name: '反骨機器人', avatar: '🤖', trait: '專剋上一拳', strategy: 'counter' },
+            { id: 'cpu7', name: '運氣女神', avatar: '✨', trait: '神秘直覺', strategy: 'random' }
+        ];
+
+        const PLAYER_PROFILE = { id: 'player', name: '你 (玩家)', avatar: '😎', trait: '挑戰者', isPlayer: true };
+
+        // 2. 狀態管理
+        let stats = { wins: 0, losses: 0, draws: 0, currentStreak: 0, maxStreak: 0 };
+        let soundEnabled = true;
+        let isPlayingAnimation = false;
+        let lastPlayerChoice = null;
+
+        // 賽程結構：rounds[0] = 八強(4場), rounds[1] = 四強(2場), rounds[2] = 決賽(1場)
+        let tournament = {
+            rounds: [[], [], []],
+            currentRoundIndex: 0, // 0: QF, 1: SF, 2: Final
+            playerMatchIndex: 0,
+            champion: null
+        };
+
+        // 3. 音效系統 (Tone.js)
+        let synth = null;
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!synth) initAudio();
+                if (Tone.context.state !== 'running') Tone.context.resume();
+                const now = Tone.now();
+                if (type === 'tick') {
+                    synth.triggerAttackRelease('C5', '0.08', now);
+                } else if (type === 'win') {
+                    synth.triggerAttackRelease(['C5', 'E5', 'G5'], '0.2', now);
+                } else if (type === 'lose') {
+                    synth.triggerAttackRelease(['Eb4', 'C4'], '0.25', now);
+                } else if (type === 'draw') {
+                    synth.triggerAttackRelease('A4', '0.15', now);
+                } else if (type === 'champion') {
+                    synth.triggerAttackRelease('C5', '0.15', now);
+                    synth.triggerAttackRelease('E5', '0.15', now + 0.15);
+                    synth.triggerAttackRelease('G5', '0.15', now + 0.3);
+                    synth.triggerAttackRelease('C6', '0.5', now + 0.45);
+                }
+            } catch (e) {
+                console.warn('音效播放失敗:', e);
+            }
+        }
+
+        // 4. AI 出拳策略
+        function getCpuChoice(cpu) {
+            const rand = Math.random();
+            switch (cpu.strategy) {
+                case 'prefer_rock':
+                    return rand < 0.65 ? 'rock' : (rand < 0.82 ? 'paper' : 'scissors');
+                case 'prefer_scissors':
+                    return rand < 0.65 ? 'scissors' : (rand < 0.82 ? 'rock' : 'paper');
+                case 'prefer_paper':
+                    return rand < 0.65 ? 'paper' : (rand < 0.82 ? 'scissors' : 'rock');
+                case 'copycat':
+                    return lastPlayerChoice && rand < 0.7 ? lastPlayerChoice : CHOICE_KEYS[Math.floor(Math.random() * 3)];
+                case 'counter':
+                    if (lastPlayerChoice && rand < 0.65) {
+                        if (lastPlayerChoice === 'rock') return 'paper';
+                        if (lastPlayerChoice === 'paper') return 'scissors';
+                        return 'rock';
+                    }
+                    return CHOICE_KEYS[Math.floor(Math.random() * 3)];
+                default:
+                    return CHOICE_KEYS[Math.floor(Math.random() * 3)];
+            }
+        }
+
+        // 判斷勝負
+        function judgeRound(playerChoice, cpuChoice) {
+            if (playerChoice === cpuChoice) return 'draw';
+            return CHOICES[playerChoice].beats === cpuChoice ? 'win' : 'lose';
+        }
+
+        // 洗牌演算法
+        function shuffle(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // 5. 初始化新賽季
+        function startNewSeason() {
+            stopConfetti();
+            document.getElementById('victory-modal').classList.add('hidden');
+            
+            // 隨機排列 7 位電腦對手，並將玩家放入陣容
+            const participants = shuffle([PLAYER_PROFILE, ...CPU_PROFILES]);
+            
+            tournament = {
+                rounds: [
+                    [
+                        { p1: participants[0], p2: participants[1], winner: null },
+                        { p1: participants[2], p2: participants[3], winner: null },
+                        { p1: participants[4], p2: participants[5], winner: null },
+                        { p1: participants[6], p2: participants[7], winner: null }
+                    ],
+                    [
+                        { p1: null, p2: null, winner: null },
+                        { p1: null, p2: null, winner: null }
+                    ],
+                    [
+                        { p1: null, p2: null, winner: null }
+                    ]
+                ],
+                currentRoundIndex: 0,
+                playerMatchIndex: 0,
+                champion: null
+            };
+
+            // 找出玩家所在的八強對戰索引
+            tournament.playerMatchIndex = tournament.rounds[0].findIndex(
+                m => m.p1.isPlayer || m.p2.isPlayer
+            );
+
+            lastPlayerChoice = null;
+            resetArenaUI();
+            renderBracket();
+            updateArenaForCurrentMatch();
+        }
+
+        // 6. 渲染淘汰賽樹狀圖
+        function renderBracket() {
+            const renderSlot = (elementId, match, isCurrent) => {
+                const el = document.getElementById(elementId);
+                if (!el) return;
+
+                const p1 = match.p1;
+                const p2 = match.p2;
+                const winner = match.winner;
+
+                const renderPlayerRow = (p) => {
+                    if (!p) return `<div class="px-2.5 py-1.5 text-xs text-slate-300 font-medium">等待晉級...</div>`;
+                    const isWinner = winner && winner.id === p.id;
+                    const isLoser = winner && winner.id !== p.id;
+                    let classes = 'px-2.5 py-1.5 text-xs flex items-center justify-between gap-1 ';
+                    if (p.isPlayer) classes += 'bg-indigo-50 text-indigo-800 font-black ';
+                    else if (isWinner) classes += 'bg-emerald-50 text-emerald-800 font-bold ';
+                    else if (isLoser) classes += 'text-slate-400 line-through opacity-70 ';
+                    else classes += 'text-slate-700 font-bold ';
+
+                    return `
+                        <div class="${classes}">
+                            <span class="truncate">${p.avatar} ${p.name}</span>
+                            ${isWinner ? '<span class="text-emerald-600 text-[10px]">晉級</span>' : ''}
+                        </div>
+                    `;
+                };
+
+                el.innerHTML = `
+                    <div class="bracket-card bg-white rounded-xl border ${isCurrent ? 'active-match border-indigo-400' : 'border-slate-200'} overflow-hidden shadow-sm">
+                        ${renderPlayerRow(p1)}
+                        <div class="h-px bg-slate-100"></div>
+                        ${renderPlayerRow(p2)}
+                    </div>
+                `;
+            };
+
+            // 八強
+            tournament.rounds[0].forEach((m, i) => {
+                renderSlot(`qf-${i}`, m, tournament.currentRoundIndex === 0 && tournament.playerMatchIndex === i && !m.winner);
+            });
+            // 四強
+            tournament.rounds[1].forEach((m, i) => {
+                renderSlot(`sf-${i}`, m, tournament.currentRoundIndex === 1 && tournament.playerMatchIndex === i && !m.winner);
+            });
+            // 決賽
+            renderSlot('final-0', tournament.rounds[2][0], tournament.currentRoundIndex === 2 && !tournament.rounds[2][0].winner);
+
+            // 冠軍欄
+            const champEl = document.getElementById('champion-slot');
+            if (tournament.champion) {
+                champEl.className = 'w-full p-4 rounded-2xl border-2 border-amber-400 bg-gradient-to-b from-amber-50 to-orange-50 text-center shadow-md';
+                champEl.innerHTML = `
+                    <span class="text-4xl block mb-1">${tournament.champion.avatar}</span>
+                    <span class="text-sm font-black text-amber-900">${tournament.champion.name}</span>
+                    <span class="block text-[10px] font-bold text-amber-600 mt-0.5">本季總冠軍</span>
+                `;
+            } else {
+                champEl.className = 'w-full p-4 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/50 text-center';
+                champEl.innerHTML = `
+                    <span class="text-3xl block mb-1">🏆</span>
+                    <span class="text-sm font-bold text-amber-700/70">尚未誕生</span>
+                `;
+            }
+        }
+
+        // 7. 更新對戰區顯示
+        function updateArenaForCurrentMatch() {
+            const roundNames = ['八強賽', '四強賽', '總決賽'];
+            const match = tournament.rounds[tournament.currentRoundIndex][tournament.playerMatchIndex];
+            const opponent = match.p1.isPlayer ? match.p2 : match.p1;
+
+            document.getElementById('round-badge').textContent = roundNames[tournament.currentRoundIndex];
+            document.getElementById('match-title').textContent = `對決：${opponent.name}`;
+            document.getElementById('cpu-avatar').textContent = opponent.avatar;
+            document.getElementById('cpu-name').textContent = opponent.name;
+            document.getElementById('cpu-trait').textContent = opponent.trait;
+
+            resetArenaUI();
+        }
+
+        function resetArenaUI() {
+            document.getElementById('player-hand-box').textContent = '✊';
+            document.getElementById('player-hand-box').className = 'w-36 h-36 sm:w-44 sm:h-44 rounded-3xl bg-indigo-50 border-4 border-indigo-200 flex items-center justify-center text-7xl sm:text-8xl shadow-inner select-none transition-colors';
+            document.getElementById('cpu-hand-box').textContent = '❓';
+            document.getElementById('cpu-hand-box').className = 'w-36 h-36 sm:w-44 sm:h-44 rounded-3xl bg-rose-50 border-4 border-rose-200 flex items-center justify-center text-7xl sm:text-8xl shadow-inner select-none transition-colors';
+            
+            document.getElementById('player-choice-label').textContent = '請選擇你的出拳';
+            document.getElementById('cpu-choice-label').textContent = '準備出拳';
+            
+            document.getElementById('vs-display').classList.remove('hidden');
+            document.getElementById('countdown-display').classList.add('hidden');
+            document.getElementById('result-banner').classList.add('hidden');
+            
+            document.getElementById('controls-area').classList.remove('hidden');
+            document.getElementById('action-buttons').classList.add('hidden');
+            setChoiceButtonsDisabled(false);
+        }
+
+        function setChoiceButtonsDisabled(disabled) {
+            document.querySelectorAll('.choice-btn').forEach(btn => btn.disabled = disabled);
+        }
+
+        function updateStatsUI() {
+            document.getElementById('stat-wins').textContent = stats.wins;
+            document.getElementById('stat-losses').textContent = stats.losses;
+            document.getElementById('stat-draws').textContent = stats.draws;
+            document.getElementById('stat-max-streak').textContent = stats.maxStreak;
+
+            const streakBadge = document.getElementById('current-streak-badge');
+            if (stats.currentStreak >= 2) {
+                streakBadge.classList.remove('hidden');
+                streakBadge.textContent = `🔥 連勝中: ${stats.currentStreak}`;
+            } else {
+                streakBadge.classList.add('hidden');
+            }
+        }
+
+        // 8. 處理玩家出拳與倒數動畫
+        function handlePlayerChoice(playerChoice) {
+            if (isPlayingAnimation) return;
+            isPlayingAnimation = true;
+            setChoiceButtonsDisabled(true);
+
+            const match = tournament.rounds[tournament.currentRoundIndex][tournament.playerMatchIndex];
+            const cpu = match.p1.isPlayer ? match.p2 : match.p1;
+            const cpuChoice = getCpuChoice(cpu);
+
+            const playerBox = document.getElementById('player-hand-box');
+            const cpuBox = document.getElementById('cpu-hand-box');
+            const vsDisplay = document.getElementById('vs-display');
+            const countdownEl = document.getElementById('countdown-display');
+            const resultBanner = document.getElementById('result-banner');
+
+            // 隱藏前次結果
+            resultBanner.classList.add('hidden');
+            vsDisplay.classList.add('hidden');
+            countdownEl.classList.remove('hidden');
+
+            // 開始搖晃準備出拳
+            playerBox.textContent = '✊';
+            cpuBox.textContent = '✊';
+            playerBox.classList.add('animate-shake');
+            cpuBox.classList.add('animate-shake');
+            document.getElementById('player-choice-label').textContent = '剪刀、石頭...';
+            document.getElementById('cpu-choice-label').textContent = '準備出拳...';
+
+            const steps = ['3', '2', '1'];
+            let stepIdx = 0;
+
+            const runCountdown = () => {
+                if (stepIdx < steps.length) {
+                    countdownEl.textContent = steps[stepIdx];
+                    countdownEl.classList.remove('animate-pop');
+                    void countdownEl.offsetWidth; // 觸發重繪
+                    countdownEl.classList.add('animate-pop');
+                    playSound('tick');
+                    stepIdx++;
+                    setTimeout(runCountdown, 400);
+                } else {
+                    // 揭曉結果
+                    playerBox.classList.remove('animate-shake');
+                    cpuBox.classList.remove('animate-shake');
+                    countdownEl.classList.add('hidden');
+                    vsDisplay.classList.remove('hidden');
+
+                    playerBox.textContent = CHOICES[playerChoice].emoji;
+                    cpuBox.textContent = CHOICES[cpuChoice].emoji;
+                    document.getElementById('player-choice-label').textContent = `你出了：${CHOICES[playerChoice].name}`;
+                    document.getElementById('cpu-choice-label').textContent = `${cpu.name}出了：${CHOICES[cpuChoice].name}`;
+
+                    lastPlayerChoice = playerChoice;
+                    const outcome = judgeRound(playerChoice, cpuChoice);
+                    handleOutcome(outcome, match, cpu);
+                    isPlayingAnimation = false;
+                }
+            };
+
+            runCountdown();
+        }
+
+        // 9. 處理勝負結果與晉級邏輯
+        function handleOutcome(outcome, match, cpu) {
+            const resultBanner = document.getElementById('result-banner');
+            const playerBox = document.getElementById('player-hand-box');
+            const cpuBox = document.getElementById('cpu-hand-box');
+            
+            resultBanner.classList.remove('hidden');
+
+            if (outcome === 'draw') {
+                stats.draws++;
+                playSound('draw');
+                resultBanner.className = 'mt-6 p-4 rounded-2xl text-center font-black text-xl sm:text-2xl animate-pop bg-amber-100 text-amber-800 border-2 border-amber-300';
+                resultBanner.textContent = '🤝 平手！請再出一次拳！';
+                setChoiceButtonsDisabled(false);
+                updateStatsUI();
+                return;
+            }
+
+            if (outcome === 'win') {
+                stats.wins++;
+                stats.currentStreak++;
+                if (stats.currentStreak > stats.maxStreak) stats.maxStreak = stats.currentStreak;
+                
+                playerBox.classList.add('border-emerald-400', 'bg-emerald-50');
+                cpuBox.classList.add('border-slate-200', 'opacity-60');
+                
+                match.winner = PLAYER_PROFILE;
+                simulateOtherMatchesInRound(tournament.currentRoundIndex);
+                advanceTournamentWinners(tournament.currentRoundIndex);
+                renderBracket();
+                updateStatsUI();
+
+                document.getElementById('controls-area').classList.add('hidden');
+
+                if (tournament.currentRoundIndex === 2) {
+                    // 贏得總冠軍！
+                    tournament.champion = PLAYER_PROFILE;
+                    renderBracket();
+                    playSound('champion');
+                    startConfetti();
+                    
+                    resultBanner.className = 'mt-6 p-4 rounded-2xl text-center font-black text-xl sm:text-2xl animate-pop bg-gradient-to-r from-amber-200 to-yellow-200 text-amber-900 border-2 border-amber-400';
+                    resultBanner.textContent = '👑 恭喜你贏得本屆終極猜拳大賽冠軍！';
+
+                    document.getElementById('modal-wins').textContent = stats.wins;
+                    document.getElementById('modal-draws').textContent = stats.draws;
+                    setTimeout(() => {
+                        document.getElementById('victory-modal').classList.remove('hidden');
+                    }, 900);
+                } else {
+                    playSound('win');
+                    resultBanner.className = 'mt-6 p-4 rounded-2xl text-center font-black text-xl sm:text-2xl animate-pop bg-emerald-100 text-emerald-800 border-2 border-emerald-300';
+                    resultBanner.textContent = `🎉 你擊敗了 ${cpu.name}，成功晉級！`;
+                    
+                    document.getElementById('action-buttons').classList.remove('hidden');
+                    document.getElementById('next-match-btn').classList.remove('hidden');
+                    document.getElementById('retry-btn').classList.add('hidden');
+                }
+            } else {
+                // 玩家落敗
+                stats.losses++;
+                stats.currentStreak = 0;
+                playSound('lose');
+
+                cpuBox.classList.add('border-rose-400', 'bg-rose-50');
+                playerBox.classList.add('border-slate-200', 'opacity-60');
+
+                match.winner = cpu;
+                simulateRestOfTournament();
+                renderBracket();
+                updateStatsUI();
+
+                resultBanner.className = 'mt-6 p-4 rounded-2xl text-center font-black text-xl sm:text-2xl animate-pop bg-rose-100 text-rose-800 border-2 border-rose-300';
+                resultBanner.textContent = `😢 惜敗給 ${cpu.name}，本屆止步於此...`;
+
+                document.getElementById('controls-area').classList.add('hidden');
+                document.getElementById('action-buttons').classList.remove('hidden');
+                document.getElementById('next-match-btn').classList.add('hidden');
+                document.getElementById('retry-btn').classList.remove('hidden');
+            }
+        }
+
+        // 模擬同輪其他電腦之間的對決
+        function simulateOtherMatchesInRound(roundIdx) {
+            tournament.rounds[roundIdx].forEach(match => {
+                if (!match.winner && match.p1 && match.p2) {
+                    match.winner = Math.random() < 0.5 ? match.p1 : match.p2;
+                }
+            });
+        }
+
+        // 將本輪勝者填入下一輪
+        function advanceTournamentWinners(roundIdx) {
+            if (roundIdx >= 2) return;
+            const currentRound = tournament.rounds[roundIdx];
+            const nextRound = tournament.rounds[roundIdx + 1];
+
+            for (let i = 0; i < nextRound.length; i++) {
+                nextRound[i].p1 = currentRound[i * 2].winner;
+                nextRound[i].p2 = currentRound[i * 2 + 1].winner;
+            }
+        }
+
+        // 若玩家淘汰，自動模擬完後續所有賽程
+        function simulateRestOfTournament() {
+            for (let r = tournament.currentRoundIndex; r < 3; r++) {
+                simulateOtherMatchesInRound(r);
+                advanceTournamentWinners(r);
+            }
+            tournament.champion = tournament.rounds[2][0].winner;
+        }
+
+        // 進入下一輪
+        function goToNextRound() {
+            tournament.currentRoundIndex++;
+            tournament.playerMatchIndex = tournament.rounds[tournament.currentRoundIndex].findIndex(
+                m => (m.p1 && m.p1.isPlayer) || (m.p2 && m.p2.isPlayer)
+            );
+            renderBracket();
+            updateArenaForCurrentMatch();
+        }
+
+        // 10. 慶祝彩帶效果 (簡易 Canvas 粒子系統)
+        let confettiAnimId = null;
+        let confettiParticles = [];
+
+        function startConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const colors = ['#f43f5e', '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#3b82f6'];
+            confettiParticles = Array.from({ length: 120 }, () => ({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height - canvas.height,
+                size: Math.random() * 8 + 4,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                speedY: Math.random() * 4 + 2,
+                speedX: (Math.random() - 0.5) * 3,
+                rotation: Math.random() * 360
+            }));
+
+            function draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                confettiParticles.forEach(p => {
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate((p.rotation * Math.PI) / 180);
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+                    ctx.restore();
+
+                    p.y += p.speedY;
+                    p.x += p.speedX;
+                    p.rotation += 4;
+                    if (p.y > canvas.height) {
+                        p.y = -20;
+                        p.x = Math.random() * canvas.width;
+                    }
+                });
+                confettiAnimId = requestAnimationFrame(draw);
+            }
+            draw();
+        }
+
+        function stopConfetti() {
+            if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+            const canvas = document.getElementById('confetti-canvas');
+            if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // 11. 綁定事件監聽器
+        document.querySelectorAll('.choice-btn').forEach(btn => {
+            btn.addEventListener('click', () => handlePlayerChoice(btn.dataset.choice));
+        });
+
+        document.getElementById('next-match-btn').addEventListener('click', goToNextRound);
+        document.getElementById('retry-btn').addEventListener('click', startNewSeason);
+        document.getElementById('restart-season-btn').addEventListener('click', startNewSeason);
+        document.getElementById('modal-restart-btn').addEventListener('click', startNewSeason);
+
+        document.getElementById('toggle-sound-btn').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            document.getElementById('sound-text').textContent = soundEnabled ? '音效開啟' : '音效關閉';
+        });
+
+        // 頁面載入完成後啟動賽季
+        window.addEventListener('load', () => {
+            startNewSeason();
+        });
+    </script>
+</body>
+</html>
