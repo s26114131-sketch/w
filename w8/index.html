@@ -3,9 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🎀 軟萌猜拳大對決 🐾</title>
+  <title>🎀 軟萌猜拳大對決 (三戰兩勝) 🐾</title>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-  <!-- 改用 MQTT.js，走標準 WebSocket，不挑網路、免控制台 -->
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -14,6 +13,7 @@
       --cream: #fffdf9;
       --text: #5a4a42;
       --muted: #9c8a80;
+      --gold: #f59e0b;
     }
     * { 
       box-sizing: border-box; 
@@ -34,8 +34,13 @@
       text-align: center;
     }
     h1 { 
-      margin-top: 0; font-size: 1.8rem; color: var(--pink-dark); 
+      margin-top: 0; font-size: 1.75rem; color: var(--pink-dark); 
       letter-spacing: 1px; text-shadow: 2px 2px 0 #ffe0e9;
+    }
+    .subtitle {
+      display: inline-block; background: #fff7e6; color: #d97706;
+      border: 2px solid #fde68a; padding: 4px 14px; border-radius: 99px;
+      font-size: 0.85rem; font-weight: 700; margin-bottom: 14px;
     }
     .hidden { display: none !important; }
     
@@ -55,6 +60,10 @@
     }
     .btn-secondary:hover:not(:disabled) { box-shadow: 0 7px 0 #d8b4fe; }
     .btn-secondary:active:not(:disabled) { box-shadow: 0 2px 0 #d8b4fe; }
+    .btn-gold {
+      background: #fbbf24; color: #fff; box-shadow: 0 5px 0 #d97706;
+    }
+    .btn-gold:hover:not(:disabled) { box-shadow: 0 7px 0 #d97706; }
 
     input {
       padding: 12px; border: 3px solid #ffd1dc; border-radius: 99px; font-size: 1.15rem;
@@ -63,25 +72,34 @@
     }
     input:focus { outline: none; border-color: var(--pink); background: #ffffff; }
 
-    .lobby-group { margin: 24px 0 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+    .lobby-group { margin: 20px 0 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
     .join-row { display: flex; gap: 10px; justify-content: center; align-items: center; }
     .divider { border: 0; border-top: 2px dashed #ffd1dc; margin: 22px 0; }
     
+    .top-badges {
+      display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;
+    }
     .room-badge {
-      display: inline-block; background: #fff0f5; color: var(--pink-dark);
-      border: 2px solid #ffd1dc; padding: 6px 18px; border-radius: 99px; 
-      font-weight: 700; font-size: 0.95rem; margin-bottom: 18px;
+      background: #fff0f5; color: var(--pink-dark);
+      border: 2px solid #ffd1dc; padding: 5px 14px; border-radius: 99px; 
+      font-weight: 700; font-size: 0.9rem;
+    }
+    .round-badge {
+      background: #e0f2fe; color: #0284c7;
+      border: 2px solid #bae6fd; padding: 5px 14px; border-radius: 99px; 
+      font-weight: 700; font-size: 0.9rem;
     }
     .scoreboard {
-      display: flex; justify-content: space-around; background: #fff7e6;
-      border: 2px solid #ffe4b5; padding: 12px; border-radius: 24px; 
-      margin-bottom: 18px; font-weight: 700;
+      display: flex; justify-content: space-around; align-items: center;
+      background: #fff7e6; border: 2px solid #ffe4b5; padding: 12px; border-radius: 24px; 
+      margin-bottom: 16px; font-weight: 700;
     }
-    .score-num { font-size: 1.6rem; color: var(--pink-dark); display: block; line-height: 1.2; }
+    .score-num { font-size: 1.7rem; color: var(--pink-dark); display: block; line-height: 1.2; }
+    .stars { font-size: 1.1rem; letter-spacing: 2px; margin-top: 2px; display: block; }
     
     .arena {
       display: flex; justify-content: space-between; align-items: center;
-      margin: 20px 0; padding: 18px 12px; 
+      margin: 18px 0; padding: 18px 12px; 
       background: #f0fdf9; border: 3px dashed #a8e6cf; border-radius: 28px;
     }
     .player-box { width: 40%; }
@@ -104,7 +122,7 @@
       background: #fff; padding: 6px 10px; border-radius: 16px; border: 2px solid #ffd1dc;
     }
     
-    .choices { display: flex; justify-content: center; gap: 14px; margin: 22px 0; }
+    .choices { display: flex; justify-content: center; gap: 14px; margin: 20px 0; }
     .choice-btn {
       font-size: 2.3rem; width: 84px; height: 84px; border-radius: 28px;
       background: #fff5f7; color: var(--text); border: 3px solid #ffd1dc; 
@@ -124,15 +142,22 @@
     .result-win { color: #10b981 !important; font-size: 1.35rem !important; }
     .result-lose { color: #f43f5e !important; font-size: 1.35rem !important; }
     .result-draw { color: #f59e0b !important; font-size: 1.35rem !important; }
+    .champion-banner {
+      background: linear-gradient(135deg, #fef3c7, #fde68a);
+      border: 3px solid #f59e0b; border-radius: 24px;
+      padding: 16px; margin: 14px 0; font-size: 1.3rem; font-weight: 700; color: #b45309;
+    }
   </style>
 </head>
 <body>
 
 <div class="container">
   <h1>🎀 軟萌猜拳大對決 🐾</h1>
+  <div class="subtitle">🏆 三戰兩勝制（先贏 2 局獲勝）</div>
 
+  <!-- 1. 大廳畫面 -->
   <div id="lobby">
-    <p style="color: var(--muted); font-size: 0.95rem; margin-bottom: 4px;">免註冊、直接連線！快找朋友玩吧 ✨</p>
+    <p style="color: var(--muted); font-size: 0.95rem; margin: 6px 0 4px;">免註冊、直接連線！快找朋友玩吧 ✨</p>
     <div class="lobby-group">
       <button id="create-btn" onclick="createRoom()" style="width: 100%; max-width: 260px;">🏠 建立新房間（當房主）</button>
     </div>
@@ -145,15 +170,31 @@
     <p id="lobby-error" style="color: #f43f5e; font-size: 0.9rem; font-weight: 700; min-height: 20px; margin-top: 12px;"></p>
   </div>
 
+  <!-- 2. 遊戲畫面 -->
   <div id="game" class="hidden">
-    <div class="room-badge">🔑 房間代碼：<span id="display-room-id"></span></div>
-
-    <div class="scoreboard">
-      <div>你 (<span id="my-role-label"></span>)<span class="score-num" id="my-score">0</span></div>
-      <div>平手 🤝<span class="score-num" id="draw-score">0</span></div>
-      <div>好朋友<span class="score-num" id="opp-score">0</span></div>
+    <div class="top-badges">
+      <div class="room-badge">🔑 房號：<span id="display-room-id"></span></div>
+      <div class="round-badge">第 <span id="round-num">1</span> 局</div>
     </div>
 
+    <div class="scoreboard">
+      <div>
+        你 (<span id="my-role-label"></span>)
+        <span class="score-num" id="my-score">0</span>
+        <span class="stars" id="my-stars">🤍🤍</span>
+      </div>
+      <div style="color: var(--muted); font-size: 0.9rem;">
+        平手
+        <span class="score-num" id="draw-score" style="font-size: 1.3rem; color: var(--muted);">0</span>
+      </div>
+      <div>
+        好朋友
+        <span class="score-num" id="opp-score">0</span>
+        <span class="stars" id="opp-stars">🤍🤍</span>
+      </div>
+    </div>
+
+    <div id="champion-banner" class="champion-banner hidden"></div>
     <div id="status-text">等待好朋友加入中...</div>
 
     <div class="arena">
@@ -174,8 +215,9 @@
       <button class="choice-btn" onclick="makeMove('scissors')" id="btn-scissors" title="剪刀">✌️</button>
     </div>
 
-    <div style="display: flex; gap: 12px; justify-content: center; margin-top: 16px;">
-      <button id="rematch-btn" class="hidden" onclick="requestReset()">再玩一局 🎀</button>
+    <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px;">
+      <button id="next-round-btn" class="hidden" onclick="requestNextRound()">下一局 🎀</button>
+      <button id="new-match-btn" class="btn-gold hidden" onclick="requestNewMatch()">再戰一場 🏆</button>
       <button class="btn-secondary" onclick="leaveRoom()">離開房間</button>
     </div>
   </div>
@@ -183,6 +225,7 @@
 
 <script>
   const EMOJIS = { rock: '✊', paper: '✋', scissors: '✌️' };
+  const WIN_TARGET = 2; // 三戰兩勝：先贏 2 局獲勝
   const myId = 'user-' + Math.random().toString(36).substring(2, 10);
 
   let client = null;
@@ -196,7 +239,9 @@
   let myScore = 0;
   let oppScore = 0;
   let drawScore = 0;
+  let roundNum = 1;
   let roundScored = false;
+  let matchOver = false;
 
   function setLobbyError(msg) {
     document.getElementById('lobby-error').textContent = msg;
@@ -210,12 +255,11 @@
   function connectMQTT(targetRoomId, role) {
     roomId = targetRoomId;
     myRole = role;
-    topic = 'cute-rps-game-2026/room/' + roomId;
+    topic = 'cute-rps-bo3-2026/room/' + roomId;
 
     setLobbyButtons(true);
     setLobbyError('正在連線至遊戲大廳...');
 
-    // 使用免費公開的 EMQX WebSocket 伺服器
     client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
       clientId: myId,
       clean: true,
@@ -226,7 +270,6 @@
       client.subscribe(topic, (err) => {
         if (!err) {
           enterGameUI();
-          // 廣播自己進來了
           sendMsg({ type: 'join' });
         }
       });
@@ -235,11 +278,11 @@
     client.on('message', (t, message) => {
       if (t !== topic) return;
       const data = JSON.parse(message.toString());
-      if (data.sender === myId) return; // 忽略自己發的訊息
+      if (data.sender === myId) return;
 
       if (data.type === 'join') {
         isConnected = true;
-        sendMsg({ type: 'welcome' }); // 回應對方確認連線成功
+        sendMsg({ type: 'welcome' });
         renderGame();
       } else if (data.type === 'welcome') {
         isConnected = true;
@@ -248,8 +291,10 @@
         isConnected = true;
         oppMove = data.move;
         renderGame();
-      } else if (data.type === 'reset') {
-        resetLocalRound();
+      } else if (data.type === 'next-round') {
+        startNextRoundLocal();
+      } else if (data.type === 'new-match') {
+        startNewMatchLocal();
       } else if (data.type === 'leave') {
         alert('好朋友離開房間囉！');
         location.reload();
@@ -291,7 +336,7 @@
   }
 
   function makeMove(choice) {
-    if (!isConnected || myMove) return;
+    if (!isConnected || myMove || matchOver) return;
     myMove = choice;
     sendMsg({ type: 'move', move: choice });
     renderGame();
@@ -307,21 +352,36 @@
     return 'lose';
   }
 
+  function renderStars(score) {
+    return '💖'.repeat(Math.min(score, WIN_TARGET)) + '🤍'.repeat(Math.max(0, WIN_TARGET - score));
+  }
+
   function renderGame() {
     const statusEl = document.getElementById('status-text');
     const myHandEl = document.getElementById('my-hand');
     const oppHandEl = document.getElementById('opp-hand');
-    const rematchBtn = document.getElementById('rematch-btn');
+    const nextRoundBtn = document.getElementById('next-round-btn');
+    const newMatchBtn = document.getElementById('new-match-btn');
+    const championBanner = document.getElementById('champion-banner');
+
+    document.getElementById('round-num').textContent = roundNum;
+    document.getElementById('my-score').textContent = myScore;
+    document.getElementById('opp-score').textContent = oppScore;
+    document.getElementById('draw-score').textContent = drawScore;
+    document.getElementById('my-stars').textContent = renderStars(myScore);
+    document.getElementById('opp-stars').textContent = renderStars(oppScore);
 
     statusEl.className = '';
     myHandEl.classList.remove('hand-bounce');
     oppHandEl.classList.remove('hand-bounce');
+    championBanner.classList.add('hidden');
+    nextRoundBtn.classList.add('hidden');
+    newMatchBtn.classList.add('hidden');
 
     if (!isConnected) {
       statusEl.textContent = '把代碼傳給好朋友，等他進來喔～';
       oppHandEl.classList.add('hand-bounce');
       toggleChoiceButtons(true);
-      rematchBtn.classList.add('hidden');
       return;
     }
 
@@ -329,11 +389,11 @@
       document.getElementById('btn-' + c).classList.toggle('selected', myMove === c);
     });
 
+    // 雙方都出拳
     if (myMove && oppMove) {
       myHandEl.textContent = EMOJIS[myMove];
       oppHandEl.textContent = EMOJIS[oppMove];
       toggleChoiceButtons(true);
-      rematchBtn.classList.remove('hidden');
 
       const res = getResult(myMove, oppMove);
       if (!roundScored) {
@@ -342,26 +402,49 @@
         else if (res === 'lose') oppScore++;
         else drawScore++;
 
+        // 更新顯示分數與愛心進度
         document.getElementById('my-score').textContent = myScore;
         document.getElementById('opp-score').textContent = oppScore;
         document.getElementById('draw-score').textContent = drawScore;
+        document.getElementById('my-stars').textContent = renderStars(myScore);
+        document.getElementById('opp-stars').textContent = renderStars(oppScore);
       }
 
-      if (res === 'win') {
-        statusEl.textContent = '🎉 耶～你贏了！超棒的！';
-        statusEl.className = 'result-win';
-        myHandEl.classList.add('hand-bounce');
-      } else if (res === 'lose') {
-        statusEl.textContent = '🥺 差一點點～再來一局吧！';
-        statusEl.className = 'result-lose';
-        oppHandEl.classList.add('hand-bounce');
+      // 判斷是否達成三戰兩勝
+      if (myScore >= WIN_TARGET || oppScore >= WIN_TARGET) {
+        matchOver = true;
+        newMatchBtn.classList.remove('hidden');
+        championBanner.classList.remove('hidden');
+        if (myScore >= WIN_TARGET) {
+          championBanner.textContent = '🏆 恭喜你贏得三戰兩勝總冠軍！🎉';
+          statusEl.textContent = `最終比數 ${myScore} : ${oppScore}`;
+          statusEl.className = 'result-win';
+          myHandEl.classList.add('hand-bounce');
+        } else {
+          championBanner.textContent = '👑 好朋友贏得三戰兩勝啦！';
+          statusEl.textContent = `最終比數 ${myScore} : ${oppScore}，下次贏回來！`;
+          statusEl.className = 'result-lose';
+          oppHandEl.classList.add('hand-bounce');
+        }
       } else {
-        statusEl.textContent = '🥰 哇！心有靈犀平手囉！';
-        statusEl.className = 'result-draw';
+        // 還沒分出總勝負
+        nextRoundBtn.classList.remove('hidden');
+        if (res === 'win') {
+          statusEl.textContent = '🎉 這局你贏了！再贏 ' + (WIN_TARGET - myScore) + ' 局就獲勝！';
+          statusEl.className = 'result-win';
+          myHandEl.classList.add('hand-bounce');
+        } else if (res === 'lose') {
+          statusEl.textContent = '🥺 這局輸了～加油，還沒結束喔！';
+          statusEl.className = 'result-lose';
+          oppHandEl.classList.add('hand-bounce');
+        } else {
+          statusEl.textContent = '🥰 平手！繼續下一局分勝負！';
+          statusEl.className = 'result-draw';
+        }
       }
     } else {
+      // 尚未全部出拳
       roundScored = false;
-      rematchBtn.classList.add('hidden');
       toggleChoiceButtons(!!myMove);
 
       myHandEl.textContent = myMove ? EMOJIS[myMove] : '💭';
@@ -384,15 +467,33 @@
     });
   }
 
-  function requestReset() {
-    sendMsg({ type: 'reset' });
-    resetLocalRound();
+  function requestNextRound() {
+    sendMsg({ type: 'next-round' });
+    startNextRoundLocal();
   }
 
-  function resetLocalRound() {
+  function startNextRoundLocal() {
     myMove = null;
     oppMove = null;
     roundScored = false;
+    roundNum++;
+    renderGame();
+  }
+
+  function requestNewMatch() {
+    sendMsg({ type: 'new-match' });
+    startNewMatchLocal();
+  }
+
+  function startNewMatchLocal() {
+    myMove = null;
+    oppMove = null;
+    myScore = 0;
+    oppScore = 0;
+    drawScore = 0;
+    roundNum = 1;
+    roundScored = false;
+    matchOver = false;
     renderGame();
   }
 
