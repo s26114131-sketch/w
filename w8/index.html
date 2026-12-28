@@ -1,455 +1,900 @@
-這份程式碼加上了 **TURN 中繼伺服器**（免費的 Open Relay），用來解決「兩人在不同 Wi-Fi 或使用手機 4G/5G 網路時，直接連線被路由器擋住」的問題，這是 PeerJS 朋友進不去房間最常見的原因。
-
-你可以直接把原本的檔案替換成下面這份：
-
-```html
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🎀 軟萌猜拳大對決 🐾</title>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <style>
-    :root {
-      --pink: #ff85a2;
-      --pink-dark: #ff5c8a;
-      --cream: #fffdf9;
-      --text: #5a4a42;
-      --muted: #9c8a80;
-    }
-    * { 
-      box-sizing: border-box; 
-      font-family: "Zen Maru Gothic", "Fredoka", -apple-system, sans-serif; 
-    }
-    body {
-      margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: center;
-      background-color: #ffeef2;
-      background-image: radial-gradient(#ffd1dc 2px, transparent 2px);
-      background-size: 24px 24px;
-      color: var(--text); padding: 20px;
-    }
-    .container {
-      width: 100%; max-width: 460px; background: var(--cream); 
-      border-radius: 32px; padding: 32px 26px; 
-      border: 4px solid #ffd1dc;
-      box-shadow: 0 12px 0 rgba(255, 133, 162, 0.2), 0 20px 35px rgba(255, 133, 162, 0.15); 
-      text-align: center;
-    }
-    h1 { 
-      margin-top: 0; font-size: 1.8rem; color: var(--pink-dark); 
-      letter-spacing: 1px; text-shadow: 2px 2px 0 #ffe0e9;
-    }
-    .hidden { display: none !important; }
-    
-    button {
-      background: var(--pink); color: white; border: none; padding: 12px 22px;
-      border-radius: 99px; font-size: 1.05rem; font-weight: 700; cursor: pointer; 
-      box-shadow: 0 5px 0 var(--pink-dark);
-      transition: all 0.15s ease;
-    }
-    button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 7px 0 var(--pink-dark); }
-    button:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 var(--pink-dark); }
-    button:disabled { 
-      background: #e5d9d5; color: #a89993; box-shadow: 0 4px 0 #cbbcb6; cursor: not-allowed; 
-    }
-    .btn-secondary { 
-      background: #f3e8ff; color: #7e5bef; box-shadow: 0 5px 0 #d8b4fe; 
-    }
-    .btn-secondary:hover:not(:disabled) { box-shadow: 0 7px 0 #d8b4fe; }
-    .btn-secondary:active:not(:disabled) { box-shadow: 0 2px 0 #d8b4fe; }
-
-    input {
-      padding: 12px; border: 3px solid #ffd1dc; border-radius: 99px; font-size: 1.15rem;
-      width: 155px; text-align: center; letter-spacing: 3px; font-weight: 700;
-      color: var(--pink-dark); background: #fff5f7;
-    }
-    input:focus { outline: none; border-color: var(--pink); background: #ffffff; }
-
-    .lobby-group { margin: 24px 0 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
-    .join-row { display: flex; gap: 10px; justify-content: center; align-items: center; }
-    .divider { border: 0; border-top: 2px dashed #ffd1dc; margin: 22px 0; }
-    
-    .room-badge {
-      display: inline-block; background: #fff0f5; color: var(--pink-dark);
-      border: 2px solid #ffd1dc; padding: 6px 18px; border-radius: 99px; 
-      font-weight: 700; font-size: 0.95rem; margin-bottom: 18px;
-    }
-    .scoreboard {
-      display: flex; justify-content: space-around; background: #fff7e6;
-      border: 2px solid #ffe4b5; padding: 12px; border-radius: 24px; 
-      margin-bottom: 18px; font-weight: 700;
-    }
-    .score-num { font-size: 1.6rem; color: var(--pink-dark); display: block; line-height: 1.2; }
-    
-    .arena {
-      display: flex; justify-content: space-between; align-items: center;
-      margin: 20px 0; padding: 18px 12px; 
-      background: #f0fdf9; border: 3px dashed #a8e6cf; border-radius: 28px;
-    }
-    .player-box { width: 40%; }
-    .player-label { 
-      display: inline-block; background: white; padding: 2px 12px; 
-      border-radius: 99px; font-size: 0.85rem; font-weight: 700; color: var(--muted);
-      border: 2px solid #e2f5ee;
-    }
-    .hand-display { 
-      font-size: 3.6rem; margin: 10px 0 4px; height: 80px; 
-      display: flex; align-items: center; justify-content: center;
-    }
-    .hand-bounce { animation: bounce 0.6s ease infinite alternate; }
-    @keyframes bounce {
-      from { transform: translateY(0px); }
-      to { transform: translateY(-8px); }
-    }
-    .vs { 
-      font-weight: 700; color: #ff85a2; font-size: 1.25rem; 
-      background: #fff; padding: 6px 10px; border-radius: 16px; border: 2px solid #ffd1dc;
-    }
-    
-    .choices { display: flex; justify-content: center; gap: 14px; margin: 22px 0; }
-    .choice-btn {
-      font-size: 2.3rem; width: 84px; height: 84px; border-radius: 28px;
-      background: #fff5f7; color: var(--text); border: 3px solid #ffd1dc; 
-      box-shadow: 0 6px 0 #ffd1dc; padding: 0;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .choice-btn:hover:not(:disabled) { 
-      background: #ffe0e9; border-color: var(--pink); box-shadow: 0 8px 0 var(--pink); 
-      transform: translateY(-4px) scale(1.05); 
-    }
-    .choice-btn.selected { 
-      background: var(--pink); border-color: var(--pink-dark); 
-      box-shadow: 0 4px 0 var(--pink-dark); transform: translateY(2px);
-    }
-
-    #status-text { font-size: 1.1rem; font-weight: 700; min-height: 30px; color: var(--muted); }
-    .result-win { color: #10b981 !important; font-size: 1.35rem !important; }
-    .result-lose { color: #f43f5e !important; font-size: 1.35rem !important; }
-    .result-draw { color: #f59e0b !important; font-size: 1.35rem !important; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>猜拳大對決 - 好友即時連線</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts: Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%);
+            min-height: 100vh;
+        }
+        /* 自訂按鈕動畫與陰影 */
+        .choice-btn {
+            transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .choice-btn:hover:not(:disabled) {
+            transform: translateY(-6px) scale(1.05);
+            box-shadow: 0 12px 24px -6px rgba(99, 102, 241, 0.35);
+        }
+        .choice-btn:active:not(:disabled) {
+            transform: translateY(0) scale(0.95);
+        }
+        .choice-selected {
+            border-color: #6366f1 !important;
+            background-color: #eef2ff !important;
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.25), 0 10px 20px -5px rgba(99, 102, 241, 0.3) !important;
+            transform: translateY(-4px) scale(1.05);
+        }
+        /* 揭曉結果時的彈跳動畫 */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.15); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+        /* 等待中的脈衝動畫 */
+        @keyframes gentleBounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
+        }
+        .animate-bounce-slow {
+            animation: gentleBounce 2s infinite ease-in-out;
+        }
+        /* 彩帶或勝利光暈 */
+        .winner-glow {
+            box-shadow: 0 0 30px rgba(234, 179, 8, 0.45);
+            border-color: #eab308 !important;
+        }
+    </style>
 </head>
-<body>
+<body class="bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 text-slate-800 flex flex-col items-center justify-center p-4">
 
-<div class="container">
-  <h1>🎀 軟萌猜拳大對決 🐾</h1>
+    <!-- 頂部工具列：標題與音效開關 -->
+    <header class="w-full max-w-2xl flex items-center justify-between mb-6 px-2">
+        <div class="flex items-center gap-2">
+            <span class="text-3xl">✌️</span>
+            <h1 class="text-2xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-pink-600">
+                猜拳大對決
+            </h1>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="soundToggleBtn" class="flex items-center gap-1.5 px-3 py-2 bg-white/80 hover:bg-white rounded-full shadow-sm border border-slate-200 text-sm font-medium text-slate-600 transition cursor-pointer" title="切換音效">
+                <span id="soundIcon">🔊</span>
+                <span id="soundText" class="hidden sm:inline">音效開</span>
+            </button>
+        </div>
+    </header>
 
-  <div id="lobby">
-    <p style="color: var(--muted); font-size: 0.95rem; margin-bottom: 4px;">免註冊、直接連線！快找朋友玩吧 ✨</p>
-    <div class="lobby-group">
-      <button id="create-btn" onclick="createRoom()" style="width: 100%; max-width: 260px;">🏠 建立新房間（當房主）</button>
+    <!-- 主容器 -->
+    <main class="w-full max-w-2xl">
+        
+        <!-- 載入中畫面 -->
+        <div id="loadingView" class="bg-white rounded-3xl shadow-xl p-10 text-center border border-slate-100">
+            <div class="inline-block w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+            <p class="text-slate-600 font-medium">正在連線至遊戲伺服器...</p>
+        </div>
+
+        <!-- 1. 大廳畫面 (建立/加入房間) -->
+        <div id="lobbyView" class="hidden bg-white rounded-3xl shadow-xl p-6 sm:p-10 border border-slate-100 transition-all">
+            <div class="text-center mb-8">
+                <div class="flex justify-center gap-4 text-5xl mb-4 animate-bounce-slow">
+                    <span>✊</span>
+                    <span>✌️</span>
+                    <span>🖐️</span>
+                </div>
+                <h2 class="text-2xl sm:text-3xl font-bold text-slate-800 mb-2">準備好和朋友一決高下了嗎？</h2>
+                <p class="text-slate-500 text-sm sm:text-base">設定你的暱稱，建立房間或輸入代碼加入好友！</p>
+            </div>
+
+            <!-- 暱稱設定 -->
+            <div class="mb-8">
+                <label for="nicknameInput" class="block text-sm font-bold text-slate-700 mb-2">你的暱稱</label>
+                <div class="relative">
+                    <input type="text" id="nicknameInput" maxlength="12" placeholder="輸入你的可愛暱稱..." 
+                        class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 focus:border-indigo-500 focus:outline-none text-lg font-medium transition bg-slate-50 focus:bg-white">
+                    <button id="randomNameBtn" type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold px-3 py-1.5 rounded-xl transition cursor-pointer">
+                        🎲 隨機
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- 建立新房間卡片 -->
+                <div class="bg-gradient-to-br from-indigo-50 to-purple-50 p-5 rounded-2xl border border-indigo-100 flex flex-col justify-between">
+                    <div>
+                        <h3 class="font-bold text-indigo-900 text-lg mb-1">建立新房間</h3>
+                        <p class="text-indigo-700/70 text-xs mb-4">自動產生專屬代碼，邀請朋友進來對戰。</p>
+                    </div>
+                    <button id="createRoomBtn" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold rounded-xl shadow-md shadow-indigo-200 transition cursor-pointer">
+                        ✨ 建立房間
+                    </button>
+                </div>
+
+                <!-- 加入現有房間卡片 -->
+                <div class="bg-gradient-to-br from-pink-50 to-orange-50 p-5 rounded-2xl border border-pink-100 flex flex-col justify-between">
+                    <div>
+                        <h3 class="font-bold text-pink-900 text-lg mb-1">加入房間</h3>
+                        <input type="text" id="roomCodeInput" maxlength="6" placeholder="輸入 6 碼代碼" 
+                            class="w-full px-3 py-2 mb-3 rounded-xl border-2 border-pink-200 focus:border-pink-500 focus:outline-none text-center font-mono text-lg font-bold tracking-widest uppercase bg-white">
+                    </div>
+                    <button id="joinRoomBtn" class="w-full py-3.5 bg-pink-600 hover:bg-pink-700 active:scale-95 text-white font-bold rounded-xl shadow-md shadow-pink-200 transition cursor-pointer">
+                        🚀 加入對戰
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. 遊戲房間畫面 -->
+        <div id="gameView" class="hidden space-y-4">
+            
+            <!-- 房間資訊與控制列 -->
+            <div class="bg-white rounded-2xl shadow-md p-4 border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-100">
+                        <span class="text-xs text-indigo-500 font-bold block">房間代碼</span>
+                        <span id="displayRoomCode" class="font-mono text-xl font-black tracking-widest text-indigo-700">------</span>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-1.5">
+                        <button id="copyCodeBtn" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-2 rounded-xl transition flex items-center gap-1 cursor-pointer">
+                            📋 複製代碼
+                        </button>
+                        <button id="copyLinkBtn" class="text-xs bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold px-3 py-2 rounded-xl transition flex items-center gap-1 cursor-pointer">
+                            🔗 分享連結
+                        </button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 ml-auto">
+                    <span id="playerCountBadge" class="text-xs font-bold px-3 py-1.5 rounded-full bg-amber-100 text-amber-800">
+                        👥 1/2 人
+                    </span>
+                    <button id="leaveRoomBtn" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-3 py-2 rounded-xl border border-rose-200 transition cursor-pointer">
+                        離開房間
+                    </button>
+                </div>
+            </div>
+
+            <!-- 戰績計分板 -->
+            <div class="bg-white rounded-3xl shadow-xl p-5 sm:p-6 border border-slate-100">
+                <div class="grid grid-cols-3 items-center text-center gap-2">
+                    <!-- 自己 (我方) -->
+                    <div id="myCard" class="p-3 rounded-2xl border-2 border-indigo-100 bg-indigo-50/50 transition-all">
+                        <div class="text-xs font-bold text-indigo-600 mb-1">我</div>
+                        <div id="myNameDisplay" class="font-bold text-slate-800 truncate text-sm sm:text-base">載入中...</div>
+                        <div class="mt-2 flex items-center justify-center gap-1">
+                            <span class="text-2xl sm:text-3xl font-black text-indigo-600" id="myScoreDisplay">0</span>
+                            <span class="text-xs text-slate-500 font-bold">勝</span>
+                        </div>
+                    </div>
+
+                    <!-- 中間 VS 與平手數 -->
+                    <div class="flex flex-col items-center justify-center">
+                        <div class="text-lg sm:text-xl font-black text-slate-300 tracking-wider">VS</div>
+                        <div class="mt-2 px-3 py-1 bg-slate-100 rounded-full text-xs font-bold text-slate-600">
+                            平手: <span id="drawScoreDisplay">0</span>
+                        </div>
+                    </div>
+
+                    <!-- 對手 -->
+                    <div id="oppCard" class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/50 transition-all">
+                        <div class="text-xs font-bold text-pink-600 mb-1">對手</div>
+                        <div id="oppNameDisplay" class="font-bold text-slate-400 truncate text-sm sm:text-base">等待加入...</div>
+                        <div class="mt-2 flex items-center justify-center gap-1">
+                            <span class="text-2xl sm:text-3xl font-black text-pink-600" id="oppScoreDisplay">0</span>
+                            <span class="text-xs text-slate-500 font-bold">勝</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 遊戲主要互動區 -->
+            <div class="bg-white rounded-3xl shadow-xl p-6 sm:p-8 border border-slate-100 text-center relative overflow-hidden">
+                
+                <!-- 狀態提示橫幅 -->
+                <div id="statusBanner" class="mb-6 py-2.5 px-4 rounded-2xl bg-indigo-50 text-indigo-700 font-bold text-sm sm:text-base inline-block">
+                    等待對手加入...
+                </div>
+
+                <!-- 雙方出拳展示區 (對決舞台) -->
+                <div class="flex items-center justify-around my-6 min-h-[140px]">
+                    <!-- 我的出拳展示 -->
+                    <div class="flex flex-col items-center">
+                        <div id="myChoiceSlot" class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl transition-all duration-300">
+                            ❓
+                        </div>
+                        <span id="myChoiceStatus" class="mt-3 text-xs sm:text-sm font-bold text-slate-500">尚未出拳</span>
+                    </div>
+
+                    <div class="text-2xl font-black text-slate-300">⚡</div>
+
+                    <!-- 對手的出拳展示 -->
+                    <div class="flex flex-col items-center">
+                        <div id="oppChoiceSlot" class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl transition-all duration-300">
+                            ❓
+                        </div>
+                        <span id="oppChoiceStatus" class="mt-3 text-xs sm:text-sm font-bold text-slate-500">等待對手</span>
+                    </div>
+                </div>
+
+                <!-- 結果宣佈橫幅 (揭曉時顯示) -->
+                <div id="resultContainer" class="hidden my-4 animate-pop">
+                    <div id="resultBadge" class="inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4">
+                        🎉 你贏了！
+                    </div>
+                    <div class="mt-2">
+                        <button id="rematchBtn" class="px-8 py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-95 text-white font-bold rounded-2xl shadow-lg shadow-indigo-200 transition cursor-pointer text-base sm:text-lg">
+                            🔄 再來一局
+                        </button>
+                        <p id="rematchStatusText" class="text-xs text-slate-500 font-medium mt-2 hidden">已準備好，等待對手點擊再來一局...</p>
+                    </div>
+                </div>
+
+                <!-- 出拳選擇按鈕區 -->
+                <div id="choiceButtonsArea" class="mt-6">
+                    <p class="text-sm font-bold text-slate-500 mb-4">請選擇你的出拳：</p>
+                    <div class="grid grid-cols-3 gap-3 sm:gap-5 max-w-md mx-auto">
+                        <button data-choice="scissors" class="choice-btn flex flex-col items-center justify-center p-4 sm:p-5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="text-4xl sm:text-5xl mb-2">✌️</span>
+                            <span class="font-bold text-slate-700 text-sm sm:text-base">剪刀</span>
+                        </button>
+                        <button data-choice="rock" class="choice-btn flex flex-col items-center justify-center p-4 sm:p-5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="text-4xl sm:text-5xl mb-2">✊</span>
+                            <span class="font-bold text-slate-700 text-sm sm:text-base">石頭</span>
+                        </button>
+                        <button data-choice="paper" class="choice-btn flex flex-col items-center justify-center p-4 sm:p-5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="text-4xl sm:text-5xl mb-2">🖐️</span>
+                            <span class="font-bold text-slate-700 text-sm sm:text-base">布</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- 輕量提示 Toast 訊息框 -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-5 py-3 rounded-2xl shadow-2xl font-medium text-sm transition-all duration-300 opacity-0 pointer-events-none translate-y-4 z-50 flex items-center gap-2">
+        <span id="toastIcon">ℹ️</span>
+        <span id="toastMsg">訊息內容</span>
     </div>
-    <hr class="divider">
-    <p style="color: var(--muted); font-size: 0.9rem; margin-bottom: 12px;">或是輸入好朋友的 6 位數房號：</p>
-    <div class="join-row">
-      <input type="text" id="room-input" maxlength="6" placeholder="123456">
-      <button id="join-btn" onclick="joinRoom()">加入 ✨</button>
-    </div>
-    <p id="lobby-error" style="color: #f43f5e; font-size: 0.9rem; font-weight: 700; min-height: 20px; margin-top: 12px;"></p>
-  </div>
 
-  <div id="game" class="hidden">
-    <div class="room-badge">🔑 房間代碼：<span id="display-room-id"></span></div>
+    <!-- Firebase SDK 與遊戲核心邏輯 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    <div class="scoreboard">
-      <div>你 (<span id="my-role-label"></span>)<span class="score-num" id="my-score">0</span></div>
-      <div>平手 🤝<span class="score-num" id="draw-score">0</span></div>
-      <div>好朋友<span class="score-num" id="opp-score">0</span></div>
-    </div>
+        // 全域環境變數與初始化
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'rps-default-app';
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
 
-    <div id="status-text">等待好朋友加入中...</div>
+        // 遊戲狀態變數
+        let currentUser = null;
+        let currentRoomId = null;
+        let unsubscribeRoom = null;
+        let myRole = null; // 'p1' 或 'p2'
+        let lastPhase = null; // 用來偵測階段變化以播放音效
+        let soundEnabled = true;
 
-    <div class="arena">
-      <div class="player-box">
-        <div class="player-label">你 🌸</div>
-        <div class="hand-display" id="my-hand">💭</div>
-      </div>
-      <div class="vs">VS</div>
-      <div class="player-box">
-        <div class="player-label">對手 🐻</div>
-        <div class="hand-display" id="opp-hand">💭</div>
-      </div>
-    </div>
+        // 剪刀石頭布對照表
+        const CHOICES = {
+            scissors: { emoji: '✌️', name: '剪刀', beats: 'paper' },
+            rock: { emoji: '✊', name: '石頭', beats: 'scissors' },
+            paper: { emoji: '🖐️', name: '布', beats: 'rock' }
+        };
 
-    <div class="choices" id="choices-panel">
-      <button class="choice-btn" onclick="makeMove('rock')" id="btn-rock" title="石頭">✊</button>
-      <button class="choice-btn" onclick="makeMove('paper')" id="btn-paper" title="布">✋</button>
-      <button class="choice-btn" onclick="makeMove('scissors')" id="btn-scissors" title="剪刀">✌️</button>
-    </div>
+        const RANDOM_NAMES = ['快樂熊貓', '閃電柴犬', '無敵水豚', '神秘黑貓', '粉紅兔兔', '元氣企鵝', '呆萌柯基', '黃金倉鼠'];
 
-    <div style="display: flex; gap: 12px; justify-content: center; margin-top: 16px;">
-      <button id="rematch-btn" class="hidden" onclick="requestReset()">再玩一局 🎀</button>
-      <button class="btn-secondary" onclick="leaveRoom()">離開房間</button>
-    </div>
-  </div>
-</div>
+        // DOM 元素快取
+        const loadingView = document.getElementById('loadingView');
+        const lobbyView = document.getElementById('lobbyView');
+        const gameView = document.getElementById('gameView');
+        const nicknameInput = document.getElementById('nicknameInput');
+        const roomCodeInput = document.getElementById('roomCodeInput');
+        const displayRoomCode = document.getElementById('displayRoomCode');
+        const playerCountBadge = document.getElementById('playerCountBadge');
+        const statusBanner = document.getElementById('statusBanner');
+        const myCard = document.getElementById('myCard');
+        const oppCard = document.getElementById('oppCard');
+        const myNameDisplay = document.getElementById('myNameDisplay');
+        const oppNameDisplay = document.getElementById('oppNameDisplay');
+        const myScoreDisplay = document.getElementById('myScoreDisplay');
+        const oppScoreDisplay = document.getElementById('oppScoreDisplay');
+        const drawScoreDisplay = document.getElementById('drawScoreDisplay');
+        const myChoiceSlot = document.getElementById('myChoiceSlot');
+        const oppChoiceSlot = document.getElementById('oppChoiceSlot');
+        const myChoiceStatus = document.getElementById('myChoiceStatus');
+        const oppChoiceStatus = document.getElementById('oppChoiceStatus');
+        const resultContainer = document.getElementById('resultContainer');
+        const resultBadge = document.getElementById('resultBadge');
+        const rematchBtn = document.getElementById('rematchBtn');
+        const rematchStatusText = document.getElementById('rematchStatusText');
+        const choiceButtons = document.querySelectorAll('.choice-btn');
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const soundIcon = document.getElementById('soundIcon');
+        const soundText = document.getElementById('soundText');
 
-<script>
-  const PREFIX = 'cute-rps-game-2026-';
-  const EMOJIS = { rock: '✊', paper: '✋', scissors: '✌️' };
+        // 音效產生器 (Web Audio API，無須外部音效檔)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playTone(type) {
+            if (!soundEnabled) return;
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
 
-  // 加入免費 STUN + TURN 中繼伺服器，大幅提高跨網路（4G/5G/不同 Wi-Fi）連線成功率
-  const peerConfig = {
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun.relay.metered.ca:80' },
-        {
-          urls: 'turn:global.relay.metered.ca:80',
-          username: 'e8dd65b92a6a2a0b4a9a23b1',
-          credential: 'vK/3zY+Z3N2nZ8Q/'
-        },
-        {
-          urls: 'turn:global.relay.metered.ca:443',
-          username: 'e8dd65b92a6a2a0b4a9a23b1',
-          credential: 'vK/3zY+Z3N2nZ8Q/'
-        },
-        {
-          urls: 'turn:global.relay.metered.ca:443?transport=tcp',
-          username: 'e8dd65b92a6a2a0b4a9a23b1',
-          credential: 'vK/3zY+Z3N2nZ8Q/'
+                if (type === 'click') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                } else if (type === 'win') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now); // C5
+                    osc.frequency.setValueAtTime(659.25, now + 0.12); // E5
+                    osc.frequency.setValueAtTime(783.99, now + 0.24); // G5
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                } else if (type === 'lose') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(300, now);
+                    osc.frequency.exponentialRampToValueAtTime(160, now + 0.35);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.38);
+                    osc.start(now);
+                    osc.stop(now + 0.38);
+                } else if (type === 'draw') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(440, now);
+                    osc.frequency.setValueAtTime(440, now + 0.15);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                }
+            } catch (e) {
+                console.warn('音效播放失敗:', e);
+            }
         }
-      ]
-    }
-  };
 
-  let peer = null;
-  let conn = null;
-  let myRole = null;
-  let roomId = '';
-
-  let isConnected = false;
-  let myMove = null;
-  let oppMove = null;
-  let myScore = 0;
-  let oppScore = 0;
-  let drawScore = 0;
-  let roundScored = false;
-
-  function setLobbyError(msg) {
-    document.getElementById('lobby-error').textContent = msg;
-  }
-
-  function setLobbyButtons(disabled) {
-    document.getElementById('create-btn').disabled = disabled;
-    document.getElementById('join-btn').disabled = disabled;
-  }
-
-  function createRoom() {
-    setLobbyError('正在建立可愛房間中...');
-    setLobbyButtons(true);
-    roomId = Math.floor(100000 + Math.random() * 900000).toString();
-    myRole = 'host';
-
-    peer = new Peer(PREFIX + roomId, peerConfig);
-
-    peer.on('open', () => {
-      enterGameUI();
-    });
-
-    peer.on('connection', (connection) => {
-      if (conn) {
-        connection.close();
-        return;
-      }
-      conn = connection;
-      setupConnection();
-    });
-
-    peer.on('error', (err) => {
-      setLobbyButtons(false);
-      if (err.type === 'unavailable-id') {
-        createRoom();
-      } else {
-        setLobbyError('建立失敗：' + err.type);
-      }
-    });
-  }
-
-  function joinRoom() {
-    const inputId = document.getElementById('room-input').value.trim();
-    if (inputId.length !== 6) {
-      setLobbyError('要輸入 6 位數的房號喔！');
-      return;
-    }
-
-    setLobbyError('正在敲門進入房間...');
-    setLobbyButtons(true);
-    roomId = inputId;
-    myRole = 'guest';
-
-    peer = new Peer(peerConfig);
-
-    peer.on('open', () => {
-      conn = peer.connect(PREFIX + roomId, { reliable: true });
-      setupConnection();
-
-      setTimeout(() => {
-        if (!isConnected) {
-          setLobbyButtons(false);
-          setLobbyError('連線逾時！請確認房號正確、房主畫面保持開啟，再試一次～');
+        // Toast 提示功能
+        let toastTimer = null;
+        function showToast(msg, icon = 'ℹ️') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastIcon').textContent = icon;
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('opacity-0', 'translate-y-4');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-4');
+            }, 2500);
         }
-      }, 15000);
-    });
 
-    peer.on('error', (err) => {
-      setLobbyButtons(false);
-      if (err.type === 'peer-unavailable') {
-        setLobbyError('找不到這個房間耶，房主可能已經關閉網頁囉！');
-      } else {
-        setLobbyError('連線失敗：' + err.type);
-      }
-    });
-  }
+        // 複製文字到剪貼簿 (相容 iframe 環境)
+        function copyToClipboard(text, successMsg) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, '✅');
+                playTone('click');
+            } catch (err) {
+                showToast('複製失敗，請手動複製代碼', '⚠️');
+            }
+            document.body.removeChild(textarea);
+        }
 
-  function setupConnection() {
-    conn.on('open', () => {
-      isConnected = true;
-      enterGameUI();
-      renderGame();
-    });
+        // 產生隨機 6 碼房間代碼
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let result = '';
+            for (let i = 0; i < 6; i++) {
+                result += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return result;
+        }
 
-    conn.on('data', (data) => {
-      if (data.type === 'move') {
-        oppMove = data.move;
-        renderGame();
-      } else if (data.type === 'reset') {
-        resetLocalRound();
-      }
-    });
+        // 取得 Firestore 房間文件參考 (遵守嚴格路徑規範)
+        function getRoomDocRef(roomId) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'rps_rooms', roomId);
+        }
 
-    conn.on('error', (err) => {
-      setLobbyButtons(false);
-      setLobbyError('連線發生錯誤：' + err.type);
-    });
+        // 切換顯示畫面
+        function showView(view) {
+            loadingView.classList.add('hidden');
+            lobbyView.classList.add('hidden');
+            gameView.classList.add('hidden');
+            view.classList.remove('hidden');
+        }
 
-    conn.on('close', () => {
-      alert('好朋友離開房間囉！');
-      location.reload();
-    });
-  }
+        // 初始化身分驗證
+        async function initAuth() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
 
-  function enterGameUI() {
-    document.getElementById('lobby').classList.add('hidden');
-    document.getElementById('game').classList.remove('hidden');
-    document.getElementById('display-room-id').textContent = roomId;
-    document.getElementById('my-role-label').textContent = myRole === 'host' ? '房主' : '挑戰者';
-    renderGame();
-  }
+                // 預設填入一個隨機暱稱
+                nicknameInput.value = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
 
-  function makeMove(choice) {
-    if (!isConnected || myMove) return;
-    myMove = choice;
-    conn.send({ type: 'move', move: choice });
-    renderGame();
-  }
+                // 檢查網址是否帶有 ?room=XXXX 參數
+                const urlParams = new URLSearchParams(window.location.search);
+                const roomFromUrl = urlParams.get('room');
+                if (roomFromUrl) {
+                    roomCodeInput.value = roomFromUrl.toUpperCase().slice(0, 6);
+                    showToast(`已自動填入房間代碼：${roomCodeInput.value}`, '🔗');
+                }
 
-  function getResult(m1, m2) {
-    if (m1 === m2) return 'draw';
-    if (
-      (m1 === 'rock' && m2 === 'scissors') ||
-      (m1 === 'paper' && m2 === 'rock') ||
-      (m1 === 'scissors' && m2 === 'paper')
-    ) return 'win';
-    return 'lose';
-  }
+                showView(lobbyView);
+            } catch (error) {
+                console.error('驗證失敗:', error);
+                showToast('連線初始化失敗，請重新整理頁面', '❌');
+            }
+        }
 
-  function renderGame() {
-    const statusEl = document.getElementById('status-text');
-    const myHandEl = document.getElementById('my-hand');
-    const oppHandEl = document.getElementById('opp-hand');
-    const rematchBtn = document.getElementById('rematch-btn');
+        // 建立新房間
+        async function createRoom() {
+            if (!currentUser) return;
+            const nickname = nicknameInput.value.trim() || '玩家1';
+            const roomId = generateRoomCode();
+            const roomRef = getRoomDocRef(roomId);
 
-    statusEl.className = '';
-    myHandEl.classList.remove('hand-bounce');
-    oppHandEl.classList.remove('hand-bounce');
+            try {
+                const newRoomData = {
+                    roomId: roomId,
+                    phase: 'waiting', // waiting, playing, result
+                    createdAt: Date.now(),
+                    draws: 0,
+                    p1: {
+                        uid: currentUser.uid,
+                        name: nickname,
+                        choice: null,
+                        score: 0,
+                        rematch: false
+                    },
+                    p2: null,
+                    lastWinner: null // 'p1', 'p2', 'draw'
+                };
+                await setDoc(roomRef, newRoomData);
+                playTone('click');
+                enterRoom(roomId, 'p1');
+            } catch (err) {
+                console.error('建立房間失敗:', err);
+                showToast('建立房間失敗，請稍後再試', '❌');
+            }
+        }
 
-    if (!isConnected) {
-      statusEl.textContent = '把代碼傳給好朋友，等他進來喔～';
-      oppHandEl.classList.add('hand-bounce');
-      toggleChoiceButtons(true);
-      rematchBtn.classList.add('hidden');
-      return;
-    }
+        // 加入現有房間
+        async function joinRoom() {
+            if (!currentUser) return;
+            const nickname = nicknameInput.value.trim() || '玩家2';
+            const roomId = roomCodeInput.value.trim().toUpperCase();
 
-    ['rock', 'paper', 'scissors'].forEach(c => {
-      document.getElementById('btn-' + c).classList.toggle('selected', myMove === c);
-    });
+            if (roomId.length !== 6) {
+                showToast('請輸入完整的 6 碼房間代碼', '⚠️');
+                return;
+            }
 
-    if (myMove && oppMove) {
-      myHandEl.textContent = EMOJIS[myMove];
-      oppHandEl.textContent = EMOJIS[oppMove];
-      toggleChoiceButtons(true);
-      rematchBtn.classList.remove('hidden');
+            try {
+                const roomRef = getRoomDocRef(roomId);
+                const snap = await getDoc(roomRef);
 
-      const res = getResult(myMove, oppMove);
-      if (!roundScored) {
-        roundScored = true;
-        if (res === 'win') myScore++;
-        else if (res === 'lose') oppScore++;
-        else drawScore++;
+                if (!snap.exists()) {
+                    showToast('找不到這個房間代碼，請確認是否輸入正確', '❌');
+                    return;
+                }
 
-        document.getElementById('my-score').textContent = myScore;
-        document.getElementById('opp-score').textContent = oppScore;
-        document.getElementById('draw-score').textContent = drawScore;
-      }
+                const data = snap.data();
 
-      if (res === 'win') {
-        statusEl.textContent = '🎉 耶～你贏了！超棒的！';
-        statusEl.className = 'result-win';
-        myHandEl.classList.add('hand-bounce');
-      } else if (res === 'lose') {
-        statusEl.textContent = '🥺 差一點點～再來一局吧！';
-        statusEl.className = 'result-lose';
-        oppHandEl.classList.add('hand-bounce');
-      } else {
-        statusEl.textContent = '🥰 哇！心有靈犀平手囉！';
-        statusEl.className = 'result-draw';
-      }
-    } else {
-      roundScored = false;
-      rematchBtn.classList.add('hidden');
-      toggleChoiceButtons(!!myMove);
+                // 如果自己已經在這個房間裡
+                if (data.p1 && data.p1.uid === currentUser.uid) {
+                    enterRoom(roomId, 'p1');
+                    return;
+                }
+                if (data.p2 && data.p2.uid === currentUser.uid) {
+                    enterRoom(roomId, 'p2');
+                    return;
+                }
 
-      myHandEl.textContent = myMove ? EMOJIS[myMove] : '💭';
-      oppHandEl.textContent = oppMove ? '💖' : '💭';
+                // 檢查是否已滿人
+                if (data.p1 && data.p2) {
+                    showToast('這個房間已經滿人囉（限 2 人對戰）', '🚫');
+                    return;
+                }
 
-      if (myMove && !oppMove) {
-        statusEl.textContent = '選好囉！期待對手會出什麼呢～';
-        oppHandEl.classList.add('hand-bounce');
-      } else if (!myMove && oppMove) {
-        statusEl.textContent = '對手準備好了！快輪到你囉 ✨';
-      } else {
-        statusEl.textContent = '點下面選一個你要出的拳吧 👇';
-      }
-    }
-  }
+                // 加入空位
+                if (!data.p2) {
+                    await updateDoc(roomRef, {
+                        p2: {
+                            uid: currentUser.uid,
+                            name: nickname,
+                            choice: null,
+                            score: 0,
+                            rematch: false
+                        },
+                        phase: 'playing'
+                    });
+                    playTone('click');
+                    enterRoom(roomId, 'p2');
+                } else if (!data.p1) {
+                    await updateDoc(roomRef, {
+                        p1: {
+                            uid: currentUser.uid,
+                            name: nickname,
+                            choice: null,
+                            score: 0,
+                            rematch: false
+                        },
+                        phase: 'playing'
+                    });
+                    playTone('click');
+                    enterRoom(roomId, 'p1');
+                }
+            } catch (err) {
+                console.error('加入房間失敗:', err);
+                showToast('加入房間時發生錯誤', '❌');
+            }
+        }
 
-  function toggleChoiceButtons(disabled) {
-    ['rock', 'paper', 'scissors'].forEach(c => {
-      document.getElementById('btn-' + c).disabled = disabled;
-    });
-  }
+        // 進入房間並開始監聽 Firestore 即時更新
+        function enterRoom(roomId, role) {
+            currentRoomId = roomId;
+            myRole = role;
+            lastPhase = null;
+            displayRoomCode.textContent = roomId;
+            showView(gameView);
 
-  function requestReset() {
-    if (conn) conn.send({ type: 'reset' });
-    resetLocalRound();
-  }
+            if (unsubscribeRoom) unsubscribeRoom();
+            const roomRef = getRoomDocRef(roomId);
 
-  function resetLocalRound() {
-    myMove = null;
-    oppMove = null;
-    roundScored = false;
-    renderGame();
-  }
+            unsubscribeRoom = onSnapshot(roomRef, (snap) => {
+                if (!snap.exists()) {
+                    showToast('房間已關閉', 'ℹ️');
+                    leaveRoom();
+                    return;
+                }
+                const data = snap.data();
+                renderGameState(data);
+            }, (err) => {
+                console.error('監聽房間失敗:', err);
+                showToast('連線中斷，請重新整理', '❌');
+            });
+        }
 
-  function leaveRoom() {
-    if (conn) conn.close();
-    if (peer) peer.destroy();
-    location.reload();
-  }
-</script>
+        // 根據 Firestore 資料更新 UI
+        function renderGameState(data) {
+            const me = data[myRole];
+            const oppRole = myRole === 'p1' ? 'p2' : 'p1';
+            const opp = data[oppRole];
+
+            // 計算人數
+            const count = (data.p1 ? 1 : 0) + (data.p2 ? 1 : 0);
+            playerCountBadge.textContent = `👥 ${count}/2 人`;
+            playerCountBadge.className = count === 2
+                ? 'text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800'
+                : 'text-xs font-bold px-3 py-1.5 rounded-full bg-amber-100 text-amber-800';
+
+            // 顯示雙方資訊與分數
+            myNameDisplay.textContent = me ? me.name : '我';
+            myScoreDisplay.textContent = me ? me.score : 0;
+            drawScoreDisplay.textContent = data.draws || 0;
+
+            if (opp) {
+                oppNameDisplay.textContent = opp.name;
+                oppNameDisplay.classList.remove('text-slate-400');
+                oppNameDisplay.classList.add('text-slate-800');
+                oppScoreDisplay.textContent = opp.score;
+            } else {
+                oppNameDisplay.textContent = '等待加入...';
+                oppNameDisplay.classList.add('text-slate-400');
+                oppNameDisplay.classList.remove('text-slate-800');
+                oppScoreDisplay.textContent = '0';
+            }
+
+            // 重置光暈效果
+            myCard.classList.remove('winner-glow');
+            oppCard.classList.remove('winner-glow');
+
+            // 1. 等待對手加入狀態
+            if (!opp) {
+                statusBanner.textContent = '等待對手加入... 快把房間代碼傳給朋友吧！';
+                statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-amber-50 text-amber-700 font-bold text-sm sm:text-base inline-block';
+                
+                myChoiceSlot.textContent = '😊';
+                myChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-indigo-50 border-4 border-indigo-200 flex items-center justify-center text-5xl sm:text-6xl';
+                myChoiceStatus.textContent = '準備就緒';
+
+                oppChoiceSlot.textContent = '⏳';
+                oppChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-4xl sm:text-5xl animate-pulse';
+                oppChoiceStatus.textContent = '等待對手加入...';
+
+                resultContainer.classList.add('hidden');
+                choiceButtons.forEach(btn => {
+                    btn.disabled = true;
+                    btn.classList.remove('choice-selected');
+                });
+                lastPhase = data.phase;
+                return;
+            }
+
+            // 2. 遊戲進行中 (出拳階段)
+            if (data.phase === 'playing') {
+                resultContainer.classList.add('hidden');
+                
+                // 更新按鈕選中與禁用狀態
+                choiceButtons.forEach(btn => {
+                    const c = btn.dataset.choice;
+                    btn.disabled = !!me.choice; // 已出拳後鎖定不可更改
+                    if (me.choice === c) {
+                        btn.classList.add('choice-selected');
+                    } else {
+                        btn.classList.remove('choice-selected');
+                    }
+                });
+
+                // 我的展示槽
+                if (me.choice) {
+                    myChoiceSlot.textContent = CHOICES[me.choice].emoji;
+                    myChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-indigo-50 border-4 border-indigo-400 flex items-center justify-center text-5xl sm:text-6xl shadow-md';
+                    myChoiceStatus.textContent = `已出「${CHOICES[me.choice].name}」`;
+                } else {
+                    myChoiceSlot.textContent = '🤔';
+                    myChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl';
+                    myChoiceStatus.textContent = '請選擇出拳';
+                }
+
+                // 對手的展示槽 (隱藏真實出拳，僅顯示是否已出拳)
+                if (opp.choice) {
+                    oppChoiceSlot.textContent = '🔒';
+                    oppChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-pink-50 border-4 border-pink-400 flex items-center justify-center text-4xl sm:text-5xl shadow-md';
+                    oppChoiceStatus.textContent = '對手已出拳！';
+                } else {
+                    oppChoiceSlot.textContent = '💭';
+                    oppChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-4xl sm:text-5xl animate-pulse';
+                    oppChoiceStatus.textContent = '思考中...';
+                }
+
+                // 頂部狀態文字提示
+                if (me.choice && !opp.choice) {
+                    statusBanner.textContent = '你已出拳，等待對手...';
+                    statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-indigo-50 text-indigo-700 font-bold text-sm sm:text-base inline-block';
+                } else if (!me.choice && opp.choice) {
+                    statusBanner.textContent = '對手已出拳！換你出拳囉！';
+                    statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-pink-50 text-pink-700 font-bold text-sm sm:text-base inline-block animate-pulse';
+                } else {
+                    statusBanner.textContent = '雙方已就緒，請出拳！';
+                    statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-emerald-50 text-emerald-700 font-bold text-sm sm:text-base inline-block';
+                }
+            }
+
+            // 3. 揭曉結果階段
+            if (data.phase === 'result') {
+                choiceButtons.forEach(btn => {
+                    btn.disabled = true;
+                    if (me.choice === btn.dataset.choice) btn.classList.add('choice-selected');
+                    else btn.classList.remove('choice-selected');
+                });
+
+                // 揭曉雙方真實出拳
+                myChoiceSlot.textContent = CHOICES[me.choice].emoji;
+                myChoiceStatus.textContent = CHOICES[me.choice].name;
+                oppChoiceSlot.textContent = CHOICES[opp.choice].emoji;
+                oppChoiceStatus.textContent = CHOICES[opp.choice].name;
+
+                // 判斷勝負顯示
+                const winner = data.lastWinner;
+                resultContainer.classList.remove('hidden');
+
+                if (winner === 'draw') {
+                    statusBanner.textContent = '旗鼓相當，平手！';
+                    statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm sm:text-base inline-block';
+                    resultBadge.textContent = '🤝 平手！';
+                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-slate-200 text-slate-800';
+                    myChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-400 flex items-center justify-center text-5xl sm:text-6xl animate-pop';
+                    oppChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-400 flex items-center justify-center text-5xl sm:text-6xl animate-pop';
+                    if (lastPhase !== 'result') playTone('draw');
+                } else if (winner === myRole) {
+                    statusBanner.textContent = '太厲害了！你獲得勝利！';
+                    statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-amber-100 text-amber-800 font-bold text-sm sm:text-base inline-block';
+                    resultBadge.textContent = '🎉 你贏了！';
+                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950';
+                    myChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-5xl sm:text-6xl shadow-lg animate-pop';
+                    oppChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-300 flex items-center justify-center text-5xl sm:text-6xl opacity-75';
+                    myCard.classList.add('winner-glow');
+                    if (lastPhase !== 'result') playTone('win');
+                } else {
+                    statusBanner.textContent = '惜敗！下一局贏回來！';
+                    statusBanner.className = 'mb-6 py-2.5 px-4 rounded-2xl bg-rose-50 text-rose-700 font-bold text-sm sm:text-base inline-block';
+                    resultBadge.textContent = '😢 你輸了';
+                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-rose-100 text-rose-700';
+                    myChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-300 flex items-center justify-center text-5xl sm:text-6xl opacity-75';
+                    oppChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-5xl sm:text-6xl shadow-lg animate-pop';
+                    oppCard.classList.add('winner-glow');
+                    if (lastPhase !== 'result') playTone('lose');
+                }
+
+                // 再來一局按鈕狀態
+                if (me.rematch) {
+                    rematchBtn.disabled = true;
+                    rematchBtn.textContent = '⏳ 等待對手確認...';
+                    rematchBtn.classList.add('opacity-70', 'cursor-not-allowed');
+                    rematchStatusText.classList.remove('hidden');
+                } else {
+                    rematchBtn.disabled = false;
+                    rematchBtn.textContent = opp.rematch ? '🔥 對手已準備！再來一局' : '🔄 再來一局';
+                    rematchBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+                    rematchStatusText.classList.add('hidden');
+                }
+            }
+
+            lastPhase = data.phase;
+        }
+
+        // 玩家出拳
+        async function makeChoice(choice) {
+            if (!currentRoomId || !myRole) return;
+            playTone('click');
+
+            try {
+                const roomRef = getRoomDocRef(currentRoomId);
+                const snap = await getDoc(roomRef);
+                if (!snap.exists()) return;
+                const data = snap.data();
+
+                if (data.phase !== 'playing' || !data.p1 || !data.p2) return;
+                if (data[myRole].choice) return; // 已經出過拳了
+
+                const oppRole = myRole === 'p1' ? 'p2' : 'p1';
+                const oppChoice = data[oppRole].choice;
+
+                const updates = {};
+                updates[`${myRole}.choice`] = choice;
+
+                // 如果對手也已經出拳，同步結算結果！
+                if (oppChoice) {
+                    let winner = 'draw';
+                    if (choice === oppChoice) {
+                        winner = 'draw';
+                        updates.draws = (data.draws || 0) + 1;
+                    } else if (CHOICES[choice].beats === oppChoice) {
+                        winner = myRole;
+                        updates[`${myRole}.score`] = (data[myRole].score || 0) + 1;
+                    } else {
+                        winner = oppRole;
+                        updates[`${oppRole}.score`] = (data[oppRole].score || 0) + 1;
+                    }
+                    updates.phase = 'result';
+                    updates.lastWinner = winner;
+                }
+
+                await updateDoc(roomRef, updates);
+            } catch (err) {
+                console.error('出拳失敗:', err);
+                showToast('出拳傳送失敗，請重試', '❌');
+            }
+        }
+
+        // 點擊「再來一局」
+        async function requestRematch() {
+            if (!currentRoomId || !myRole) return;
+            playTone('click');
+
+            try {
+                const roomRef = getRoomDocRef(currentRoomId);
+                const snap = await getDoc(roomRef);
+                if (!snap.exists()) return;
+                const data = snap.data();
+                const oppRole = myRole === 'p1' ? 'p2' : 'p1';
+
+                if (data[oppRole] && data[oppRole].rematch) {
+                    // 雙方都按下再來一局，重置回合
+                    await updateDoc(roomRef, {
+                        phase: 'playing',
+                        lastWinner: null,
+                        'p1.choice': null,
+                        'p1.rematch': false,
+                        'p2.choice': null,
+                        'p2.rematch': false
+                    });
+                } else {
+                    const updates = {};
+                    updates[`${myRole}.rematch`] = true;
+                    await updateDoc(roomRef, updates);
+                }
+            } catch (err) {
+                console.error('再來一局失敗:', err);
+            }
+        }
+
+        // 離開房間
+        async function leaveRoom() {
+            if (unsubscribeRoom) {
+                unsubscribeRoom();
+                unsubscribeRoom = null;
+            }
+            if (currentRoomId && myRole) {
+                try {
+                    const roomRef = getRoomDocRef(currentRoomId);
+                    const updates = {};
+                    updates[myRole] = null;
+                    updates.phase = 'waiting';
+                    updates.lastWinner = null;
+                    await updateDoc(roomRef, updates);
+                } catch (e) {
+                    // 忽略離開時的錯誤
+                }
+            }
+            currentRoomId = null;
+            myRole = null;
+            lastPhase = null;
+            showView(lobbyView);
+        }
+
+        // 事件綁定
+        document.getElementById('randomNameBtn').addEventListener('click', () => {
+            nicknameInput.value = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
+            playTone('click');
+        });
+
+        document.getElementById('createRoomBtn').addEventListener('click', createRoom);
+        document.getElementById('joinRoomBtn').addEventListener('click', joinRoom);
+        roomCodeInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') joinRoom();
+        });
+
+        document.getElementById('copyCodeBtn').addEventListener('click', () => {
+            if (currentRoomId) copyToClipboard(currentRoomId, `已複製房間代碼：${currentRoomId}`);
+        });
+
+        document.getElementById('copyLinkBtn').addEventListener('click', () => {
+            if (!currentRoomId) return;
+            const url = new URL(window.location.href);
+            url.searchParams.set('room', currentRoomId);
+            copyToClipboard(url.toString(), '已複製分享連結！傳給朋友就能加入');
+        });
+
+        document.getElementById('leaveRoomBtn').addEventListener('click', leaveRoom);
+        rematchBtn.addEventListener('click', requestRematch);
+
+        choiceButtons.forEach(btn => {
+            btn.addEventListener('click', () => makeChoice(btn.dataset.choice));
+        });
+
+        soundToggleBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
+            soundText.textContent = soundEnabled ? '音效開' : '音效關';
+            if (soundEnabled) playTone('click');
+        });
+
+        // 啟動應用程式
+        initAuth();
+    </script>
 </body>
 </html>
