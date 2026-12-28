@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>線上房號猜拳大賽 (PeerJS 強化連線版)</title>
+  <title>線上房號猜拳大賽 (PeerJS 修正版)</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -218,9 +218,8 @@
     const ROOM_PREFIX = "rps-tw-game-2026-";
     const emojiMap = { scissors: "✌️", rock: "✊", paper: "🖐️" };
 
-    // 加入多組 STUN 伺服器，提升跨 Wi-Fi / 4G / 5G 連線成功率
     const PEER_OPTIONS = {
-      debug: 1,
+      debug: 0,
       config: {
         iceServers: [
           { urls: "stun:stun.l.google.com:19302" },
@@ -260,7 +259,6 @@
       el.textContent = text;
     };
 
-    // 若網址帶有 ?room=XXXX 自動填入房號
     const params = new URLSearchParams(location.search);
     if (params.get("room")) {
       $("roomInput").value = params.get("room").toUpperCase().slice(0, 4);
@@ -377,10 +375,9 @@
 
       peer = new Peer(PEER_OPTIONS);
 
-      // 10 秒超時保護，避免卡在連線中
       connectTimer = setTimeout(() => {
         if (!conn || !conn.open) {
-          setMsg("連線超時：找不到房號「" + code + "」，或雙方網路（如公司/學校防火牆）阻擋了 P2P 連線。", "error");
+          setMsg("連線超時：找不到房號「" + code + "」，或雙方網路阻擋了 P2P 連線。", "error");
           cleanup();
         }
       }, 10000);
