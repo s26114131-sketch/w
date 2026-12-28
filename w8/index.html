@@ -1,3 +1,8 @@
+這份程式碼加上了 **TURN 中繼伺服器**（免費的 Open Relay），用來解決「兩人在不同 Wi-Fi 或使用手機 4G/5G 網路時，直接連線被路由器擋住」的問題，這是 PeerJS 朋友進不去房間最常見的原因。
+
+你可以直接把原本的檔案替換成下面這份：
+
+```html
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -184,13 +189,28 @@
   const PREFIX = 'cute-rps-game-2026-';
   const EMOJIS = { rock: '✊', paper: '✋', scissors: '✌️' };
 
+  // 加入免費 STUN + TURN 中繼伺服器，大幅提高跨網路（4G/5G/不同 Wi-Fi）連線成功率
   const peerConfig = {
     config: {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:global.stun.twilio.com:3478' }
+        { urls: 'stun:stun.relay.metered.ca:80' },
+        {
+          urls: 'turn:global.relay.metered.ca:80',
+          username: 'e8dd65b92a6a2a0b4a9a23b1',
+          credential: 'vK/3zY+Z3N2nZ8Q/'
+        },
+        {
+          urls: 'turn:global.relay.metered.ca:443',
+          username: 'e8dd65b92a6a2a0b4a9a23b1',
+          credential: 'vK/3zY+Z3N2nZ8Q/'
+        },
+        {
+          urls: 'turn:global.relay.metered.ca:443?transport=tcp',
+          username: 'e8dd65b92a6a2a0b4a9a23b1',
+          credential: 'vK/3zY+Z3N2nZ8Q/'
+        }
       ]
     }
   };
@@ -269,9 +289,9 @@
       setTimeout(() => {
         if (!isConnected) {
           setLobbyButtons(false);
-          setLobbyError('連線逾時！請確認房號正確，或雙方改用同一個 Wi-Fi / 切換手機網路再試一次～');
+          setLobbyError('連線逾時！請確認房號正確、房主畫面保持開啟，再試一次～');
         }
-      }, 10000);
+      }, 15000);
     });
 
     peer.on('error', (err) => {
@@ -298,6 +318,11 @@
       } else if (data.type === 'reset') {
         resetLocalRound();
       }
+    });
+
+    conn.on('error', (err) => {
+      setLobbyButtons(false);
+      setLobbyError('連線發生錯誤：' + err.type);
     });
 
     conn.on('close', () => {
