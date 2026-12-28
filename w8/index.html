@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>線上房號猜拳大賽 (PeerJS 免設定版)</title>
-  <!-- 載入 PeerJS -->
+  <title>線上房號猜拳大賽 (PeerJS 強化連線版)</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -128,7 +127,9 @@
     .win { color: var(--win); }
     .lose { color: var(--lose); }
     .draw { color: var(--draw); }
-    .status { font-size: 0.9rem; color: var(--muted); margin-top: 8px; }
+    .status { font-size: 0.9rem; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+    .status.error { color: #fca5a5; }
+    .status.ok { color: #86efac; }
     .shake { animation: shake 0.45s ease-in-out; }
     @keyframes shake {
       0%, 100% { transform: translateY(0); }
@@ -141,7 +142,7 @@
 <body>
   <div class="container">
     <h1>✊✌️🖐️ 線上猜拳大賽</h1>
-    <p class="sub">免設定帳號，用 4 碼房號跨裝置 P2P 即時對戰！</p>
+    <p class="sub">免設定帳號，用 4 碼房號跨裝置即時對戰！</p>
 
     <!-- 大廳畫面 -->
     <div id="lobby">
@@ -214,16 +215,27 @@
   </div>
 
   <script>
-    // 加上專屬前綴，避免在公開 PeerJS 伺服器上跟別人撞房號
     const ROOM_PREFIX = "rps-tw-game-2026-";
     const emojiMap = { scissors: "✌️", rock: "✊", paper: "🖐️" };
+
+    // 加入多組 STUN 伺服器，提升跨 Wi-Fi / 4G / 5G 連線成功率
+    const PEER_OPTIONS = {
+      debug: 1,
+      config: {
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+          { urls: "stun:stun2.l.google.com:19302" }
+        ]
+      }
+    };
 
     let peer = null;
     let conn = null;
     let isHost = false;
     let roomCode = "";
+    let connectTimer = null;
 
-    // 遊戲狀態（由房主負責計算並廣播同步給對手）
     let state = {
       p1Name: "房主",
       p2Name: "挑戰者",
@@ -232,7 +244,7 @@
       p1Move: null,
       p2Move: null,
       targetWins: 2,
-      status: "playing", // playing | revealed | finished
+      status: "playing",
       roundWinner: null,
       matchWinner: null
     };
@@ -242,6 +254,17 @@
       ["lobby", "waiting", "game"].forEach(s => $(s).classList.add("hidden"));
       $(id).classList.remove("hidden");
     };
+    const setMsg = (text, type = "") => {
+      const el = $("lobbyMsg");
+      el.className = "status" + (type ? " " + type : "");
+      el.textContent = text;
+    };
+
+    // 若網址帶有 ?room=XXXX 自動填入房號
+    const params = new URLSearchParams(location.search);
+    if (params.get("room")) {
+      $("roomInput").value = params.get("room").toUpperCase().slice(0, 4);
+    }
 
     function genCode() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -263,15 +286,26 @@
       $("joinBtn").disabled = disabled;
     }
 
-    // 清理連線
     function cleanup() {
+      if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
       if (conn) { try { conn.close(); } catch {} conn = null; }
       if (peer) { try { peer.destroy(); } catch {} peer = null; }
       setBtnsDisabled(false);
     }
 
+    function checkPeerLib() {
+      if (typeof Peer === "undefined") {
+        setMsg("PeerJS 元件載入失敗，請檢查網路連線或重新整理頁面。", "error");
+        return false;
+      }
+      return true;
+    }
+
     // 【房主】建立房間
     $("createBtn").onclick = () => {
+      if (!checkPeerLib()) return;
+      cleanup();
+
       const name = $("nickname").value.trim() || "房主";
       const targetWins = Math.ceil(Number($("bestOf").value) / 2);
       roomCode = genCode();
@@ -291,19 +325,21 @@
       };
 
       setBtnsDisabled(true);
-      $("lobbyMsg").textContent = "正在建立房間...";
+      setMsg("正在建立房間...");
       $("displayRoomCode").textContent = roomCode;
-      $("waitStatus").textContent = "正在連線至 P2P 訊號伺服器...";
+      $("waitStatus").className = "status";
+      $("waitStatus").textContent = "正在連線至 P2P 伺服器...";
       show("waiting");
 
-      peer = new Peer(ROOM_PREFIX + roomCode);
+      peer = new Peer(ROOM_PREFIX + roomCode, PEER_OPTIONS);
 
       peer.on("open", () => {
-        $("waitStatus").textContent = "房間已就緒！等待對手輸入房號加入...";
+        $("waitStatus").className = "status ok";
+        $("waitStatus").textContent = "✅ 房間已就緒！等待對手輸入房號加入...";
       });
 
       peer.on("connection", (incomingConn) => {
-        if (conn) {
+        if (conn && conn.open) {
           incomingConn.close();
           return;
         }
@@ -314,9 +350,9 @@
       peer.on("error", (err) => {
         if (err.type === "unavailable-id") {
           cleanup();
-          $("createBtn").click(); // 撞號自動重產
+          $("createBtn").click();
         } else {
-          $("lobbyMsg").textContent = "建立房間失敗：" + err.message;
+          setMsg("建立房間失敗：" + (err.message || err.type), "error");
           cleanup();
           show("lobby");
         }
@@ -325,35 +361,54 @@
 
     // 【挑戰者】加入房間
     $("joinBtn").onclick = () => {
+      if (!checkPeerLib()) return;
       const code = $("roomInput").value.trim().toUpperCase();
       const name = $("nickname").value.trim() || "挑戰者";
       if (code.length !== 4) {
-        $("lobbyMsg").textContent = "請輸入正確的 4 碼房號！";
+        setMsg("請輸入正確的 4 碼房號！", "error");
         return;
       }
 
+      cleanup();
       roomCode = code;
       isHost = false;
       setBtnsDisabled(true);
-      $("lobbyMsg").textContent = "正在尋找房間 " + code + " ...";
+      setMsg("正在連線至伺服器...");
 
-      peer = new Peer();
+      peer = new Peer(PEER_OPTIONS);
+
+      // 10 秒超時保護，避免卡在連線中
+      connectTimer = setTimeout(() => {
+        if (!conn || !conn.open) {
+          setMsg("連線超時：找不到房號「" + code + "」，或雙方網路（如公司/學校防火牆）阻擋了 P2P 連線。", "error");
+          cleanup();
+        }
+      }, 10000);
 
       peer.on("open", () => {
-        conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
+        setMsg("正在加入房間 " + code + " ...");
+        conn = peer.connect(ROOM_PREFIX + code, {
+          reliable: true,
+          serialization: "json"
+        });
         setupConnection(name);
       });
 
       peer.on("error", (err) => {
-        $("lobbyMsg").textContent = "找不到此房間或連線失敗（請確認房號是否正確）。";
+        if (err.type === "peer-unavailable") {
+          setMsg("找不到房號「" + code + "」，請確認房主頁面仍開啟中且房號無誤。", "error");
+        } else {
+          setMsg("連線失敗：" + (err.message || err.type), "error");
+        }
         cleanup();
       });
     };
 
-    // 綁定資料通道事件
     function setupConnection(joinerName = "") {
       conn.on("open", () => {
+        if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
         setBtnsDisabled(false);
+        setMsg("");
         if (!isHost) {
           conn.send({ type: "join", name: joinerName });
         }
@@ -380,15 +435,20 @@
         }
       });
 
+      conn.on("error", (err) => {
+        setMsg("連線發生錯誤：" + (err.message || err.type), "error");
+        cleanup();
+        show("lobby");
+      });
+
       conn.on("close", () => {
         alert("對手已離開房間");
         cleanup();
-        $("lobbyMsg").textContent = "";
+        setMsg("");
         show("lobby");
       });
     }
 
-    // 房主廣播狀態並更新自己畫面
     function broadcastState() {
       if (isHost && conn && conn.open) {
         conn.send({ type: "state", state });
@@ -396,7 +456,6 @@
       renderGame();
     }
 
-    // 房主判定勝負
     function checkRoundResult() {
       if (state.p1Move && state.p2Move) {
         const w = judge(state.p1Move, state.p2Move);
@@ -436,7 +495,6 @@
       broadcastState();
     }
 
-    // 渲染對戰畫面（內建防偷看）
     function renderGame() {
       show("game");
       $("gameRoomInfo").textContent = `房號：${roomCode}（${isHost ? "你是房主" : "你是挑戰者"}）`;
@@ -507,7 +565,6 @@
       }
     }
 
-    // 出拳事件
     $("choiceButtons").querySelectorAll("button").forEach(btn => {
       btn.onclick = () => {
         const move = btn.dataset.move;
@@ -524,29 +581,25 @@
       };
     });
 
-    // 下一回合
     $("nextRoundBtn").onclick = () => {
       if (isHost) resetRound();
       else if (conn && conn.open) conn.send({ type: "nextRound" });
     };
 
-    // 再戰一局
     $("rematchBtn").onclick = () => {
       if (isHost) resetMatch();
       else if (conn && conn.open) conn.send({ type: "rematch" });
     };
 
-    // 複製房號
     $("copyBtn").onclick = () => {
       navigator.clipboard?.writeText(roomCode);
       $("copyBtn").textContent = "已複製房號！";
       setTimeout(() => $("copyBtn").textContent = "複製房號", 1500);
     };
 
-    // 離開房間
     const leave = () => {
       cleanup();
-      $("lobbyMsg").textContent = "";
+      setMsg("");
       show("lobby");
     };
     $("leaveWaitBtn").onclick = leave;
