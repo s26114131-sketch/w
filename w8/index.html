@@ -1,1142 +1,406 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-TW">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>猜拳大對決 - 好友即時連線 &amp; 離線雙人</title>
-    <!-- 載入 Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 載入 Google Fonts: Noto Sans TC -->
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
-    <style>
-        /* 基本樣式與備援 CSS，確保即使外部樣式延遲也不跑版 */
-        * {
-            box-sizing: border-box;
-        }
-        body {
-            font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 50%, #fdf2f8 100%);
-            min-height: 100vh;
-            margin: 0;
-            color: #1e293b;
-        }
-        .hidden {
-            display: none !important;
-        }
-        /* 按鈕動態效果 */
-        .choice-btn {
-            transition: all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-        .choice-btn:hover:not(:disabled) {
-            transform: translateY(-6px) scale(1.04);
-            box-shadow: 0 12px 24px -6px rgba(99, 102, 241, 0.35);
-        }
-        .choice-btn:active:not(:disabled) {
-            transform: translateY(0) scale(0.95);
-        }
-        .choice-selected {
-            border-color: #6366f1 !important;
-            background-color: #eef2ff !important;
-            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.25), 0 10px 20px -5px rgba(99, 102, 241, 0.3) !important;
-            transform: translateY(-4px) scale(1.04);
-        }
-        /* 揭曉動畫 */
-        @keyframes popIn {
-            0% { transform: scale(0.5); opacity: 0; }
-            70% { transform: scale(1.12); }
-            100% { transform: scale(1); opacity: 1; }
-        }
-        .animate-pop {
-            animation: popIn 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-        }
-        @keyframes gentleBounce {
-            0%, 100% { transform: translateY(0); }
-            50% { transform: translateY(-6px); }
-        }
-        .animate-bounce-slow {
-            animation: gentleBounce 2.2s infinite ease-in-out;
-        }
-        .winner-glow {
-            box-shadow: 0 0 28px rgba(234, 179, 8, 0.5);
-            border-color: #eab308 !important;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎀 軟萌猜拳大對決 🐾</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+  <!-- 改用 MQTT.js，走標準 WebSocket，不挑網路、免控制台 -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --pink: #ff85a2;
+      --pink-dark: #ff5c8a;
+      --cream: #fffdf9;
+      --text: #5a4a42;
+      --muted: #9c8a80;
+    }
+    * { 
+      box-sizing: border-box; 
+      font-family: "Zen Maru Gothic", "Fredoka", -apple-system, sans-serif; 
+    }
+    body {
+      margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: center;
+      background-color: #ffeef2;
+      background-image: radial-gradient(#ffd1dc 2px, transparent 2px);
+      background-size: 24px 24px;
+      color: var(--text); padding: 20px;
+    }
+    .container {
+      width: 100%; max-width: 460px; background: var(--cream); 
+      border-radius: 32px; padding: 32px 26px; 
+      border: 4px solid #ffd1dc;
+      box-shadow: 0 12px 0 rgba(255, 133, 162, 0.2), 0 20px 35px rgba(255, 133, 162, 0.15); 
+      text-align: center;
+    }
+    h1 { 
+      margin-top: 0; font-size: 1.8rem; color: var(--pink-dark); 
+      letter-spacing: 1px; text-shadow: 2px 2px 0 #ffe0e9;
+    }
+    .hidden { display: none !important; }
+    
+    button {
+      background: var(--pink); color: white; border: none; padding: 12px 22px;
+      border-radius: 99px; font-size: 1.05rem; font-weight: 700; cursor: pointer; 
+      box-shadow: 0 5px 0 var(--pink-dark);
+      transition: all 0.15s ease;
+    }
+    button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 7px 0 var(--pink-dark); }
+    button:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 var(--pink-dark); }
+    button:disabled { 
+      background: #e5d9d5; color: #a89993; box-shadow: 0 4px 0 #cbbcb6; cursor: not-allowed; 
+    }
+    .btn-secondary { 
+      background: #f3e8ff; color: #7e5bef; box-shadow: 0 5px 0 #d8b4fe; 
+    }
+    .btn-secondary:hover:not(:disabled) { box-shadow: 0 7px 0 #d8b4fe; }
+    .btn-secondary:active:not(:disabled) { box-shadow: 0 2px 0 #d8b4fe; }
+
+    input {
+      padding: 12px; border: 3px solid #ffd1dc; border-radius: 99px; font-size: 1.15rem;
+      width: 155px; text-align: center; letter-spacing: 3px; font-weight: 700;
+      color: var(--pink-dark); background: #fff5f7;
+    }
+    input:focus { outline: none; border-color: var(--pink); background: #ffffff; }
+
+    .lobby-group { margin: 24px 0 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+    .join-row { display: flex; gap: 10px; justify-content: center; align-items: center; }
+    .divider { border: 0; border-top: 2px dashed #ffd1dc; margin: 22px 0; }
+    
+    .room-badge {
+      display: inline-block; background: #fff0f5; color: var(--pink-dark);
+      border: 2px solid #ffd1dc; padding: 6px 18px; border-radius: 99px; 
+      font-weight: 700; font-size: 0.95rem; margin-bottom: 18px;
+    }
+    .scoreboard {
+      display: flex; justify-content: space-around; background: #fff7e6;
+      border: 2px solid #ffe4b5; padding: 12px; border-radius: 24px; 
+      margin-bottom: 18px; font-weight: 700;
+    }
+    .score-num { font-size: 1.6rem; color: var(--pink-dark); display: block; line-height: 1.2; }
+    
+    .arena {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 20px 0; padding: 18px 12px; 
+      background: #f0fdf9; border: 3px dashed #a8e6cf; border-radius: 28px;
+    }
+    .player-box { width: 40%; }
+    .player-label { 
+      display: inline-block; background: white; padding: 2px 12px; 
+      border-radius: 99px; font-size: 0.85rem; font-weight: 700; color: var(--muted);
+      border: 2px solid #e2f5ee;
+    }
+    .hand-display { 
+      font-size: 3.6rem; margin: 10px 0 4px; height: 80px; 
+      display: flex; align-items: center; justify-content: center;
+    }
+    .hand-bounce { animation: bounce 0.6s ease infinite alternate; }
+    @keyframes bounce {
+      from { transform: translateY(0px); }
+      to { transform: translateY(-8px); }
+    }
+    .vs { 
+      font-weight: 700; color: #ff85a2; font-size: 1.25rem; 
+      background: #fff; padding: 6px 10px; border-radius: 16px; border: 2px solid #ffd1dc;
+    }
+    
+    .choices { display: flex; justify-content: center; gap: 14px; margin: 22px 0; }
+    .choice-btn {
+      font-size: 2.3rem; width: 84px; height: 84px; border-radius: 28px;
+      background: #fff5f7; color: var(--text); border: 3px solid #ffd1dc; 
+      box-shadow: 0 6px 0 #ffd1dc; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .choice-btn:hover:not(:disabled) { 
+      background: #ffe0e9; border-color: var(--pink); box-shadow: 0 8px 0 var(--pink); 
+      transform: translateY(-4px) scale(1.05); 
+    }
+    .choice-btn.selected { 
+      background: var(--pink); border-color: var(--pink-dark); 
+      box-shadow: 0 4px 0 var(--pink-dark); transform: translateY(2px);
+    }
+
+    #status-text { font-size: 1.1rem; font-weight: 700; min-height: 30px; color: var(--muted); }
+    .result-win { color: #10b981 !important; font-size: 1.35rem !important; }
+    .result-lose { color: #f43f5e !important; font-size: 1.35rem !important; }
+    .result-draw { color: #f59e0b !important; font-size: 1.35rem !important; }
+  </style>
 </head>
-<body class="flex flex-col items-center justify-center p-4 sm:p-6">
+<body>
 
-    <!-- 頂部導覽列：標題、連線狀態與音效開關 -->
-    <header class="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2 mb-5 px-1">
-        <div class="flex items-center gap-2">
-            <span class="text-3xl select-none">✌️</span>
-            <h1 class="text-2xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-pink-600">
-                猜拳大對決
-            </h1>
-        </div>
-        <div class="flex items-center gap-2">
-            <!-- 連線狀態徽章 -->
-            <span id="connectionBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700 shadow-sm">
-                <span id="connectionDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
-                <span id="connectionText">偵測連線中...</span>
-            </span>
-            <!-- 音效開關 -->
-            <button id="soundToggleBtn" type="button" class="flex items-center gap-1 px-3 py-1.5 bg-white/90 hover:bg-white rounded-full shadow-sm border border-slate-200 text-xs font-bold text-slate-700 transition cursor-pointer" title="切換音效">
-                <span id="soundIcon">🔊</span>
-                <span id="soundText" class="hidden sm:inline">音效開</span>
-            </button>
-        </div>
-    </header>
+<div class="container">
+  <h1>🎀 軟萌猜拳大對決 🐾</h1>
 
-    <!-- 主容器 -->
-    <main class="w-full max-w-2xl">
+  <div id="lobby">
+    <p style="color: var(--muted); font-size: 0.95rem; margin-bottom: 4px;">免註冊、直接連線！快找朋友玩吧 ✨</p>
+    <div class="lobby-group">
+      <button id="create-btn" onclick="createRoom()" style="width: 100%; max-width: 260px;">🏠 建立新房間（當房主）</button>
+    </div>
+    <hr class="divider">
+    <p style="color: var(--muted); font-size: 0.9rem; margin-bottom: 12px;">或是輸入好朋友的 6 位數房號：</p>
+    <div class="join-row">
+      <input type="text" id="room-input" maxlength="6" placeholder="123456">
+      <button id="join-btn" onclick="joinRoom()">加入 ✨</button>
+    </div>
+    <p id="lobby-error" style="color: #f43f5e; font-size: 0.9rem; font-weight: 700; min-height: 20px; margin-top: 12px;"></p>
+  </div>
 
-        <!-- 1. 大廳畫面 (立即渲染，絕不卡在 Loading) -->
-        <div id="lobbyView" class="bg-white rounded-3xl shadow-xl p-6 sm:p-8 border border-slate-100">
-            <div class="text-center mb-6">
-                <div class="flex justify-center gap-4 text-5xl mb-3 animate-bounce-slow select-none">
-                    <span>✊</span>
-                    <span>✌️</span>
-                    <span>🖐️</span>
-                </div>
-                <h2 class="text-2xl sm:text-3xl font-bold text-slate-800 mb-1.5">準備好來一場對決了嗎？</h2>
-                <p class="text-slate-500 text-sm sm:text-base">可線上與朋友連線、與電腦單挑，或同機雙人輪流玩！</p>
-            </div>
+  <div id="game" class="hidden">
+    <div class="room-badge">🔑 房間代碼：<span id="display-room-id"></span></div>
 
-            <!-- 離線/連線提示訊息條 (需要時顯示) -->
-            <div id="offlineNotice" class="hidden mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm flex items-start gap-2.5">
-                <span class="text-lg leading-none">💡</span>
-                <div>
-                    <strong class="font-bold block mb-0.5">目前為離線模式</strong>
-                    <span>無法連線至即時伺服器（未設定或連線逾時）。您依然可以立即遊玩「單人 vs 電腦」或「同機雙人輪流玩」！</span>
-                </div>
-            </div>
-
-            <!-- 暱稱設定 -->
-            <div class="mb-6">
-                <label for="nicknameInput" class="block text-sm font-bold text-slate-700 mb-1.5">玩家 1 暱稱（你的名字）</label>
-                <div class="relative">
-                    <input type="text" id="nicknameInput" maxlength="12" placeholder="輸入你的可愛暱稱..."
-                        class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-500 focus:outline-none text-base font-medium transition bg-slate-50 focus:bg-white">
-                    <button id="randomNameBtn" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold px-3 py-1.5 rounded-xl transition cursor-pointer">
-                        🎲 隨機
-                    </button>
-                </div>
-            </div>
-
-            <!-- 線上連線模式區 -->
-            <div class="mb-5">
-                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-                    <span>🌐 線上好友連線</span>
-                    <span id="onlineStatusHint" class="text-[11px] font-medium text-indigo-500"></span>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <!-- 建立房間 -->
-                    <div class="bg-gradient-to-br from-indigo-50 to-purple-50 p-4 rounded-2xl border border-indigo-100 flex flex-col justify-between">
-                        <div class="mb-3">
-                            <h3 class="font-bold text-indigo-900 text-base mb-1">建立新房間</h3>
-                            <p class="text-indigo-700/75 text-xs">產生 6 碼房間代碼，傳給朋友一起對戰。</p>
-                        </div>
-                        <button id="createRoomBtn" type="button" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-md shadow-indigo-200 transition cursor-pointer text-sm">
-                            ✨ 建立房間
-                        </button>
-                    </div>
-
-                    <!-- 加入房間 -->
-                    <div class="bg-gradient-to-br from-pink-50 to-rose-50 p-4 rounded-2xl border border-pink-100 flex flex-col justify-between">
-                        <div>
-                            <h3 class="font-bold text-pink-900 text-base mb-1.5">加入房間</h3>
-                            <input type="text" id="roomCodeInput" maxlength="6" placeholder="輸入 6 碼代碼"
-                                class="w-full px-3 py-2 mb-2.5 rounded-xl border-2 border-pink-200 focus:border-pink-500 focus:outline-none text-center font-mono text-base font-bold tracking-widest uppercase bg-white">
-                        </div>
-                        <button id="joinRoomBtn" type="button" class="w-full py-3 bg-pink-600 hover:bg-pink-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-md shadow-pink-200 transition cursor-pointer text-sm">
-                            🚀 加入對戰
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 單機 / 離線立刻玩模式區 -->
-            <div>
-                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">
-                    🎮 免連線・立刻開玩
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <button id="playCpuBtn" type="button" class="flex items-center justify-between p-4 bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 rounded-2xl transition cursor-pointer active:scale-95 text-left">
-                        <div>
-                            <div class="font-bold text-emerald-900 text-base">單人 vs 電腦</div>
-                            <div class="text-xs text-emerald-700/80 mt-0.5">隨時練手感，挑戰電腦運氣！</div>
-                        </div>
-                        <span class="text-3xl select-none">🤖</span>
-                    </button>
-
-                    <button id="playLocalBtn" type="button" class="flex items-center justify-between p-4 bg-amber-50 hover:bg-amber-100 border-2 border-amber-200 rounded-2xl transition cursor-pointer active:scale-95 text-left">
-                        <div>
-                            <div class="font-bold text-amber-900 text-base">同機雙人輪流玩</div>
-                            <div class="text-xs text-amber-700/80 mt-0.5">同一台手機/電腦，秘密輪流出拳</div>
-                        </div>
-                        <span class="text-3xl select-none">👥</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <!-- 2. 遊戲對戰畫面 -->
-        <div id="gameView" class="hidden space-y-4">
-
-            <!-- 頂部資訊列：房間代碼或模式顯示 -->
-            <div class="bg-white rounded-2xl shadow-md p-3.5 sm:p-4 border border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-                <div class="flex items-center gap-2.5">
-                    <!-- 線上房間代碼區塊 -->
-                    <div id="roomInfoBox" class="hidden flex items-center gap-2">
-                        <div class="bg-indigo-50 px-3 py-1 rounded-xl border border-indigo-100">
-                            <span class="text-[10px] text-indigo-500 font-bold block leading-tight">房間代碼</span>
-                            <span id="displayRoomCode" class="font-mono text-lg font-black tracking-widest text-indigo-700">------</span>
-                        </div>
-                        <button id="copyCodeBtn" type="button" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-2 rounded-xl transition cursor-pointer">
-                            📋 複製
-                        </button>
-                        <button id="copyLinkBtn" type="button" class="text-xs bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold px-2.5 py-2 rounded-xl transition cursor-pointer">
-                            🔗 分享
-                        </button>
-                    </div>
-                    <!-- 本機模式標籤 -->
-                    <div id="localModeBadge" class="hidden px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold">
-                        🤖 單人 vs 電腦
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-2 ml-auto">
-                    <span id="playerCountBadge" class="text-xs font-bold px-2.5 py-1.5 rounded-full bg-amber-100 text-amber-800">
-                        👥 1/2 人
-                    </span>
-                    <button id="leaveGameBtn" type="button" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-3 py-2 rounded-xl border border-rose-200 transition cursor-pointer">
-                        返回大廳
-                    </button>
-                </div>
-            </div>
-
-            <!-- 戰績計分板 -->
-            <div class="bg-white rounded-3xl shadow-xl p-4 sm:p-5 border border-slate-100">
-                <div class="grid grid-cols-3 items-center text-center gap-2">
-                    <!-- 左側：我方 / 玩家 1 -->
-                    <div id="p1Card" class="p-3 rounded-2xl border-2 border-indigo-100 bg-indigo-50/40 transition-all">
-                        <div id="p1RoleLabel" class="text-xs font-bold text-indigo-600 mb-0.5">我</div>
-                        <div id="p1NameDisplay" class="font-bold text-slate-800 truncate text-sm sm:text-base">玩家 1</div>
-                        <div class="mt-1.5 flex items-baseline justify-center gap-1">
-                            <span class="text-2xl sm:text-3xl font-black text-indigo-600" id="p1ScoreDisplay">0</span>
-                            <span class="text-xs text-slate-500 font-bold">勝</span>
-                        </div>
-                    </div>
-
-                    <!-- 中間：VS 與平手數 -->
-                    <div class="flex flex-col items-center justify-center">
-                        <div class="text-lg font-black text-slate-300 tracking-wider">VS</div>
-                        <div class="mt-1.5 px-3 py-1 bg-slate-100 rounded-full text-xs font-bold text-slate-600">
-                            平手: <span id="drawScoreDisplay">0</span>
-                        </div>
-                    </div>
-
-                    <!-- 右側：對手 / 電腦 / 玩家 2 -->
-                    <div id="p2Card" class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/40 transition-all">
-                        <div id="p2RoleLabel" class="text-xs font-bold text-pink-600 mb-0.5">對手</div>
-                        <div id="p2NameDisplay" class="font-bold text-slate-400 truncate text-sm sm:text-base">等待加入...</div>
-                        <div class="mt-1.5 flex items-baseline justify-center gap-1">
-                            <span class="text-2xl sm:text-3xl font-black text-pink-600" id="p2ScoreDisplay">0</span>
-                            <span class="text-xs text-slate-500 font-bold">勝</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 遊戲主要舞台與出拳區 -->
-            <div class="bg-white rounded-3xl shadow-xl p-6 sm:p-8 border border-slate-100 text-center">
-
-                <!-- 狀態提示橫幅 -->
-                <div id="statusBanner" class="mb-6 py-2 px-4 rounded-2xl bg-indigo-50 text-indigo-700 font-bold text-sm sm:text-base inline-block">
-                    準備就緒，請出拳！
-                </div>
-
-                <!-- 雙方出拳展示槽 -->
-                <div class="flex items-center justify-around my-4 sm:my-6 min-h-[130px]">
-                    <div class="flex flex-col items-center">
-                        <div id="p1ChoiceSlot" class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl transition-all duration-300 select-none">
-                            ❓
-                        </div>
-                        <span id="p1ChoiceStatus" class="mt-2.5 text-xs sm:text-sm font-bold text-slate-500">尚未出拳</span>
-                    </div>
-
-                    <div class="text-2xl font-black text-slate-300 select-none">⚡</div>
-
-                    <div class="flex flex-col items-center">
-                        <div id="p2ChoiceSlot" class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl transition-all duration-300 select-none">
-                            ❓
-                        </div>
-                        <span id="p2ChoiceStatus" class="mt-2.5 text-xs sm:text-sm font-bold text-slate-500">等待對手</span>
-                    </div>
-                </div>
-
-                <!-- 勝負結果揭曉區 -->
-                <div id="resultContainer" class="hidden my-4 animate-pop">
-                    <div id="resultBadge" class="inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4">
-                        🎉 你贏了！
-                    </div>
-                    <div>
-                        <button id="rematchBtn" type="button" class="px-8 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-95 text-white font-bold rounded-2xl shadow-lg shadow-indigo-200 transition cursor-pointer text-base">
-                            🔄 再來一局
-                        </button>
-                        <p id="rematchStatusText" class="text-xs text-slate-500 font-medium mt-2 hidden">已準備好，等待對手點擊再來一局...</p>
-                    </div>
-                </div>
-
-                <!-- 出拳按鈕區 -->
-                <div id="choiceButtonsArea" class="mt-6">
-                    <p id="choicePromptText" class="text-sm font-bold text-slate-500 mb-3.5">請選擇你的出拳：</p>
-                    <div class="grid grid-cols-3 gap-3 sm:gap-5 max-w-md mx-auto">
-                        <button type="button" data-choice="scissors" class="choice-btn flex flex-col items-center justify-center p-4 sm:p-5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                            <span class="text-4xl sm:text-5xl mb-1.5 select-none">✌️</span>
-                            <span class="font-bold text-slate-700 text-sm sm:text-base">剪刀</span>
-                        </button>
-                        <button type="button" data-choice="rock" class="choice-btn flex flex-col items-center justify-center p-4 sm:p-5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                            <span class="text-4xl sm:text-5xl mb-1.5 select-none">✊</span>
-                            <span class="font-bold text-slate-700 text-sm sm:text-base">石頭</span>
-                        </button>
-                        <button type="button" data-choice="paper" class="choice-btn flex flex-col items-center justify-center p-4 sm:p-5 bg-white border-2 border-slate-200 rounded-2xl shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                            <span class="text-4xl sm:text-5xl mb-1.5 select-none">🖐️</span>
-                            <span class="font-bold text-slate-700 text-sm sm:text-base">布</span>
-                        </button>
-                    </div>
-                </div>
-
-            </div>
-        </div>
-    </main>
-
-    <!-- 輕量提示 Toast -->
-    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-5 py-3 rounded-2xl shadow-2xl font-medium text-sm transition-all duration-300 opacity-0 pointer-events-none translate-y-4 z-50 flex items-center gap-2">
-        <span id="toastIcon">ℹ️</span>
-        <span id="toastMsg">訊息內容</span>
+    <div class="scoreboard">
+      <div>你 (<span id="my-role-label"></span>)<span class="score-num" id="my-score">0</span></div>
+      <div>平手 🤝<span class="score-num" id="draw-score">0</span></div>
+      <div>好朋友<span class="score-num" id="opp-score">0</span></div>
     </div>
 
-    <script>
-        // ============================================================
-        // 1. 全域常數、狀態與 DOM 元素
-        // ============================================================
-        const CHOICES = {
-            scissors: { emoji: '✌️', name: '剪刀', beats: 'paper' },
-            rock: { emoji: '✊', name: '石頭', beats: 'scissors' },
-            paper: { emoji: '🖐️', name: '布', beats: 'rock' }
-        };
-        const CHOICE_KEYS = ['scissors', 'rock', 'paper'];
-        const RANDOM_NAMES = ['快樂熊貓', '閃電柴犬', '無敵水豚', '神秘黑貓', '粉紅兔兔', '元氣企鵝', '呆萌柯基', '黃金倉鼠'];
+    <div id="status-text">等待好朋友加入中...</div>
 
-        // 遊戲模式：'online' | 'cpu' | 'local'
-        let gameMode = null;
-        let soundEnabled = true;
+    <div class="arena">
+      <div class="player-box">
+        <div class="player-label">你 🌸</div>
+        <div class="hand-display" id="my-hand">💭</div>
+      </div>
+      <div class="vs">VS</div>
+      <div class="player-box">
+        <div class="player-label">對手 🐻</div>
+        <div class="hand-display" id="opp-hand">💭</div>
+      </div>
+    </div>
 
-        // Firebase 相關狀態
-        let fbAvailable = false;
-        let fb = null; // 存放 { db, doc, getDoc, setDoc, updateDoc, onSnapshot }
-        let appId = 'rps-default-app';
-        let currentUser = null;
-        let currentRoomId = null;
-        let myRole = null; // 'p1' | 'p2'
-        let unsubscribeRoom = null;
-        let lastOnlinePhase = null;
+    <div class="choices" id="choices-panel">
+      <button class="choice-btn" onclick="makeMove('rock')" id="btn-rock" title="石頭">✊</button>
+      <button class="choice-btn" onclick="makeMove('paper')" id="btn-paper" title="布">✋</button>
+      <button class="choice-btn" onclick="makeMove('scissors')" id="btn-scissors" title="剪刀">✌️</button>
+    </div>
 
-        // 本機模式 (CPU / Local 2P) 狀態
-        let localState = {
-            p1Name: '玩家 1',
-            p2Name: '電腦',
-            p1Score: 0,
-            p2Score: 0,
-            draws: 0,
-            p1Choice: null,
-            p2Choice: null,
-            turn: 'p1', // 'p1' | 'p2' | 'result'
-            lastWinner: null
-        };
+    <div style="display: flex; gap: 12px; justify-content: center; margin-top: 16px;">
+      <button id="rematch-btn" class="hidden" onclick="requestReset()">再玩一局 🎀</button>
+      <button class="btn-secondary" onclick="leaveRoom()">離開房間</button>
+    </div>
+  </div>
+</div>
 
-        // DOM 快取
-        const connectionBadge = document.getElementById('connectionBadge');
-        const connectionDot = document.getElementById('connectionDot');
-        const connectionText = document.getElementById('connectionText');
-        const offlineNotice = document.getElementById('offlineNotice');
-        const onlineStatusHint = document.getElementById('onlineStatusHint');
+<script>
+  const EMOJIS = { rock: '✊', paper: '✋', scissors: '✌️' };
+  const myId = 'user-' + Math.random().toString(36).substring(2, 10);
 
-        const lobbyView = document.getElementById('lobbyView');
-        const gameView = document.getElementById('gameView');
-        const nicknameInput = document.getElementById('nicknameInput');
-        const roomCodeInput = document.getElementById('roomCodeInput');
-        const createRoomBtn = document.getElementById('createRoomBtn');
-        const joinRoomBtn = document.getElementById('joinRoomBtn');
+  let client = null;
+  let topic = '';
+  let roomId = '';
+  let myRole = null;
 
-        const roomInfoBox = document.getElementById('roomInfoBox');
-        const displayRoomCode = document.getElementById('displayRoomCode');
-        const localModeBadge = document.getElementById('localModeBadge');
-        const playerCountBadge = document.getElementById('playerCountBadge');
+  let isConnected = false;
+  let myMove = null;
+  let oppMove = null;
+  let myScore = 0;
+  let oppScore = 0;
+  let drawScore = 0;
+  let roundScored = false;
 
-        const p1Card = document.getElementById('p1Card');
-        const p2Card = document.getElementById('p2Card');
-        const p1RoleLabel = document.getElementById('p1RoleLabel');
-        const p2RoleLabel = document.getElementById('p2RoleLabel');
-        const p1NameDisplay = document.getElementById('p1NameDisplay');
-        const p2NameDisplay = document.getElementById('p2NameDisplay');
-        const p1ScoreDisplay = document.getElementById('p1ScoreDisplay');
-        const p2ScoreDisplay = document.getElementById('p2ScoreDisplay');
-        const drawScoreDisplay = document.getElementById('drawScoreDisplay');
+  function setLobbyError(msg) {
+    document.getElementById('lobby-error').textContent = msg;
+  }
 
-        const statusBanner = document.getElementById('statusBanner');
-        const p1ChoiceSlot = document.getElementById('p1ChoiceSlot');
-        const p2ChoiceSlot = document.getElementById('p2ChoiceSlot');
-        const p1ChoiceStatus = document.getElementById('p1ChoiceStatus');
-        const p2ChoiceStatus = document.getElementById('p2ChoiceStatus');
-        const resultContainer = document.getElementById('resultContainer');
-        const resultBadge = document.getElementById('resultBadge');
-        const rematchBtn = document.getElementById('rematchBtn');
-        const rematchStatusText = document.getElementById('rematchStatusText');
-        const choicePromptText = document.getElementById('choicePromptText');
-        const choiceButtons = document.querySelectorAll('.choice-btn');
+  function setLobbyButtons(disabled) {
+    document.getElementById('create-btn').disabled = disabled;
+    document.getElementById('join-btn').disabled = disabled;
+  }
 
-        // 預設填入隨機暱稱（確保畫面立刻有內容）
-        nicknameInput.value = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
+  function connectMQTT(targetRoomId, role) {
+    roomId = targetRoomId;
+    myRole = role;
+    topic = 'cute-rps-game-2026/room/' + roomId;
 
-        // 檢查網址是否帶有 ?room=XXXX
-        try {
-            const urlParams = new URLSearchParams(window.location.search);
-            const roomFromUrl = urlParams.get('room');
-            if (roomFromUrl) {
-                roomCodeInput.value = roomFromUrl.toUpperCase().slice(0, 6);
-            }
-        } catch (e) { /* 忽略 */ }
+    setLobbyButtons(true);
+    setLobbyError('正在連線至遊戲大廳...');
 
-        // ============================================================
-        // 2. 音效與提示工具 (Web Audio API)
-        // ============================================================
-        let audioCtx = null;
-        function playTone(type) {
-            if (!soundEnabled) return;
-            try {
-                if (!audioCtx) {
-                    const AudioContext = window.AudioContext || window.webkitAudioContext;
-                    if (!AudioContext) return;
-                    audioCtx = new AudioContext();
-                }
-                if (audioCtx.state === 'suspended') audioCtx.resume();
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                osc.connect(gain);
-                gain.connect(audioCtx.destination);
-                const now = audioCtx.currentTime;
+    // 使用免費公開的 EMQX WebSocket 伺服器
+    client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+      clientId: myId,
+      clean: true,
+      connectTimeout: 5000
+    });
 
-                if (type === 'click') {
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(520, now);
-                    osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
-                    gain.gain.setValueAtTime(0.12, now);
-                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
-                    osc.start(now);
-                    osc.stop(now + 0.1);
-                } else if (type === 'win') {
-                    osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(523.25, now);
-                    osc.frequency.setValueAtTime(659.25, now + 0.11);
-                    osc.frequency.setValueAtTime(783.99, now + 0.22);
-                    gain.gain.setValueAtTime(0.18, now);
-                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.48);
-                    osc.start(now);
-                    osc.stop(now + 0.48);
-                } else if (type === 'lose') {
-                    osc.type = 'sawtooth';
-                    osc.frequency.setValueAtTime(290, now);
-                    osc.frequency.exponentialRampToValueAtTime(160, now + 0.32);
-                    gain.gain.setValueAtTime(0.1, now);
-                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-                    osc.start(now);
-                    osc.stop(now + 0.35);
-                } else if (type === 'draw') {
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(440, now);
-                    osc.frequency.setValueAtTime(440, now + 0.14);
-                    gain.gain.setValueAtTime(0.12, now);
-                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.28);
-                    osc.start(now);
-                    osc.stop(now + 0.28);
-                }
-            } catch (err) {
-                // 忽略音效播放失敗
-            }
+    client.on('connect', () => {
+      client.subscribe(topic, (err) => {
+        if (!err) {
+          enterGameUI();
+          // 廣播自己進來了
+          sendMsg({ type: 'join' });
         }
+      });
+    });
 
-        let toastTimer = null;
-        function showToast(msg, icon = 'ℹ️') {
-            const toast = document.getElementById('toast');
-            document.getElementById('toastIcon').textContent = icon;
-            document.getElementById('toastMsg').textContent = msg;
-            toast.classList.remove('opacity-0', 'translate-y-4');
-            clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-4');
-            }, 2600);
-        }
+    client.on('message', (t, message) => {
+      if (t !== topic) return;
+      const data = JSON.parse(message.toString());
+      if (data.sender === myId) return; // 忽略自己發的訊息
 
-        function copyToClipboard(text, successMsg) {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            try {
-                document.execCommand('copy');
-                showToast(successMsg, '✅');
-                playTone('click');
-            } catch (err) {
-                showToast('複製失敗，請手動選取複製', '⚠️');
-            }
-            document.body.removeChild(ta);
-        }
+      if (data.type === 'join') {
+        isConnected = true;
+        sendMsg({ type: 'welcome' }); // 回應對方確認連線成功
+        renderGame();
+      } else if (data.type === 'welcome') {
+        isConnected = true;
+        renderGame();
+      } else if (data.type === 'move') {
+        isConnected = true;
+        oppMove = data.move;
+        renderGame();
+      } else if (data.type === 'reset') {
+        resetLocalRound();
+      } else if (data.type === 'leave') {
+        alert('好朋友離開房間囉！');
+        location.reload();
+      }
+    });
 
-        function generateRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let res = '';
-            for (let i = 0; i < 6; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
-            return res;
-        }
+    client.on('error', () => {
+      setLobbyButtons(false);
+      setLobbyError('連線失敗，請檢查網路後再試一次！');
+    });
+  }
 
-        function updateConnectionUI(status, text) {
-            if (status === 'online') {
-                connectionBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 shadow-sm';
-                connectionDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-                connectionText.textContent = text || '已連線';
-                offlineNotice.classList.add('hidden');
-                onlineStatusHint.textContent = '（連線正常）';
-                createRoomBtn.disabled = false;
-                joinRoomBtn.disabled = false;
-            } else {
-                connectionBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 shadow-sm';
-                connectionDot.className = 'w-2 h-2 rounded-full bg-amber-500';
-                connectionText.textContent = text || '離線模式';
-                offlineNotice.classList.remove('hidden');
-                onlineStatusHint.textContent = '（目前離線，請使用下方單機模式）';
-                createRoomBtn.disabled = true;
-                joinRoomBtn.disabled = true;
-            }
-        }
+  function sendMsg(payload) {
+    if (client && client.connected) {
+      client.publish(topic, JSON.stringify({ ...payload, sender: myId }));
+    }
+  }
 
-        function showLobby() {
-            gameView.classList.add('hidden');
-            lobbyView.classList.remove('hidden');
-        }
+  function createRoom() {
+    const id = Math.floor(100000 + Math.random() * 900000).toString();
+    connectMQTT(id, 'host');
+  }
 
-        function showGame() {
-            lobbyView.classList.add('hidden');
-            gameView.classList.remove('hidden');
-        }
+  function joinRoom() {
+    const inputId = document.getElementById('room-input').value.trim();
+    if (inputId.length !== 6) {
+      setLobbyError('要輸入 6 位數的房號喔！');
+      return;
+    }
+    connectMQTT(inputId, 'guest');
+  }
 
-        // ============================================================
-        // 3. 安全初始化 Firebase (附帶逾時保護，絕不阻斷畫面)
-        // ============================================================
-        async function initFirebaseSafely() {
-            try {
-                // 檢查環境是否有注入 __firebase_config
-                const rawConfig = (typeof window.__firebase_config !== 'undefined')
-                    ? window.__firebase_config
-                    : (typeof __firebase_config !== 'undefined' ? __firebase_config : null);
+  function enterGameUI() {
+    document.getElementById('lobby').classList.add('hidden');
+    document.getElementById('game').classList.remove('hidden');
+    document.getElementById('display-room-id').textContent = roomId;
+    document.getElementById('my-role-label').textContent = myRole === 'host' ? '房主' : '挑戰者';
+    renderGame();
+  }
 
-                if (!rawConfig) {
-                    updateConnectionUI('offline', '離線模式');
-                    return;
-                }
+  function makeMove(choice) {
+    if (!isConnected || myMove) return;
+    myMove = choice;
+    sendMsg({ type: 'move', move: choice });
+    renderGame();
+  }
 
-                const firebaseConfig = typeof rawConfig === 'string' ? JSON.parse(rawConfig) : rawConfig;
-                if (!firebaseConfig || !firebaseConfig.apiKey) {
-                    updateConnectionUI('offline', '離線模式');
-                    return;
-                }
+  function getResult(m1, m2) {
+    if (m1 === m2) return 'draw';
+    if (
+      (m1 === 'rock' && m2 === 'scissors') ||
+      (m1 === 'paper' && m2 === 'rock') ||
+      (m1 === 'scissors' && m2 === 'paper')
+    ) return 'win';
+    return 'lose';
+  }
 
-                appId = (typeof window.__app_id !== 'undefined' && window.__app_id)
-                    ? window.__app_id
-                    : (typeof __app_id !== 'undefined' && __app_id ? __app_id : 'rps-default-app');
+  function renderGame() {
+    const statusEl = document.getElementById('status-text');
+    const myHandEl = document.getElementById('my-hand');
+    const oppHandEl = document.getElementById('opp-hand');
+    const rematchBtn = document.getElementById('rematch-btn');
 
-                // 動態載入 Firebase 模組並加上 5 秒逾時保護
-                const loadPromise = (async () => {
-                    const [appMod, authMod, fsMod] = await Promise.all([
-                        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
-                        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
-                        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js')
-                    ]);
-                    const app = appMod.initializeApp(firebaseConfig);
-                    const auth = authMod.getAuth(app);
-                    const db = fsMod.getFirestore(app);
+    statusEl.className = '';
+    myHandEl.classList.remove('hand-bounce');
+    oppHandEl.classList.remove('hand-bounce');
 
-                    const token = (typeof window.__initial_auth_token !== 'undefined')
-                        ? window.__initial_auth_token
-                        : (typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null);
+    if (!isConnected) {
+      statusEl.textContent = '把代碼傳給好朋友，等他進來喔～';
+      oppHandEl.classList.add('hand-bounce');
+      toggleChoiceButtons(true);
+      rematchBtn.classList.add('hidden');
+      return;
+    }
 
-                    if (token) {
-                        const cred = await authMod.signInWithCustomToken(auth, token);
-                        currentUser = cred.user;
-                    } else {
-                        const cred = await authMod.signInAnonymously(auth);
-                        currentUser = cred.user;
-                    }
+    ['rock', 'paper', 'scissors'].forEach(c => {
+      document.getElementById('btn-' + c).classList.toggle('selected', myMove === c);
+    });
 
-                    fb = {
-                        db,
-                        doc: fsMod.doc,
-                        getDoc: fsMod.getDoc,
-                        setDoc: fsMod.setDoc,
-                        updateDoc: fsMod.updateDoc,
-                        onSnapshot: fsMod.onSnapshot
-                    };
-                    fbAvailable = true;
-                    updateConnectionUI('online', '線上已連線');
-                })();
+    if (myMove && oppMove) {
+      myHandEl.textContent = EMOJIS[myMove];
+      oppHandEl.textContent = EMOJIS[oppMove];
+      toggleChoiceButtons(true);
+      rematchBtn.classList.remove('hidden');
 
-                const timeoutPromise = new Promise((_, reject) =>
-                    setTimeout(() => reject(new Error('連線逾時')), 5000)
-                );
+      const res = getResult(myMove, oppMove);
+      if (!roundScored) {
+        roundScored = true;
+        if (res === 'win') myScore++;
+        else if (res === 'lose') oppScore++;
+        else drawScore++;
 
-                await Promise.race([loadPromise, timeoutPromise]);
-            } catch (err) {
-                console.warn('Firebase 初始化略過或失敗，已切換至離線模式:', err);
-                fbAvailable = false;
-                updateConnectionUI('offline', '離線模式');
-            }
-        }
+        document.getElementById('my-score').textContent = myScore;
+        document.getElementById('opp-score').textContent = oppScore;
+        document.getElementById('draw-score').textContent = drawScore;
+      }
 
-        // ============================================================
-        // 4. 本機模式 (單人 vs 電腦 & 同機雙人輪流玩)
-        // ============================================================
-        function startLocalMode(mode) {
-            playTone('click');
-            gameMode = mode; // 'cpu' 或 'local'
-            const p1Name = nicknameInput.value.trim() || '玩家 1';
-            localState = {
-                p1Name,
-                p2Name: mode === 'cpu' ? '電腦機器人' : '玩家 2',
-                p1Score: 0,
-                p2Score: 0,
-                draws: 0,
-                p1Choice: null,
-                p2Choice: null,
-                turn: 'p1',
-                lastWinner: null
-            };
+      if (res === 'win') {
+        statusEl.textContent = '🎉 耶～你贏了！超棒的！';
+        statusEl.className = 'result-win';
+        myHandEl.classList.add('hand-bounce');
+      } else if (res === 'lose') {
+        statusEl.textContent = '🥺 差一點點～再來一局吧！';
+        statusEl.className = 'result-lose';
+        oppHandEl.classList.add('hand-bounce');
+      } else {
+        statusEl.textContent = '🥰 哇！心有靈犀平手囉！';
+        statusEl.className = 'result-draw';
+      }
+    } else {
+      roundScored = false;
+      rematchBtn.classList.add('hidden');
+      toggleChoiceButtons(!!myMove);
 
-            roomInfoBox.classList.add('hidden');
-            localModeBadge.classList.remove('hidden');
-            localModeBadge.textContent = mode === 'cpu' ? '🤖 單人 vs 電腦' : '👥 同機雙人輪流玩';
-            playerCountBadge.textContent = mode === 'cpu' ? '1 人 vs AI' : '2 人同機';
-            playerCountBadge.className = 'text-xs font-bold px-2.5 py-1.5 rounded-full bg-emerald-100 text-emerald-800';
+      myHandEl.textContent = myMove ? EMOJIS[myMove] : '💭';
+      oppHandEl.textContent = oppMove ? '💖' : '💭';
 
-            p1RoleLabel.textContent = mode === 'cpu' ? '我' : '玩家 1';
-            p2RoleLabel.textContent = mode === 'cpu' ? '電腦' : '玩家 2';
-            p1NameDisplay.textContent = localState.p1Name;
-            p2NameDisplay.textContent = localState.p2Name;
-            p2NameDisplay.classList.remove('text-slate-400');
-            p2NameDisplay.classList.add('text-slate-800');
+      if (myMove && !oppMove) {
+        statusEl.textContent = '選好囉！期待對手會出什麼呢～';
+        oppHandEl.classList.add('hand-bounce');
+      } else if (!myMove && oppMove) {
+        statusEl.textContent = '對手準備好了！快輪到你囉 ✨';
+      } else {
+        statusEl.textContent = '點下面選一個你要出的拳吧 👇';
+      }
+    }
+  }
 
-            renderLocalGame();
-            showGame();
-        }
+  function toggleChoiceButtons(disabled) {
+    ['rock', 'paper', 'scissors'].forEach(c => {
+      document.getElementById('btn-' + c).disabled = disabled;
+    });
+  }
 
-        function renderLocalGame() {
-            p1ScoreDisplay.textContent = localState.p1Score;
-            p2ScoreDisplay.textContent = localState.p2Score;
-            drawScoreDisplay.textContent = localState.draws;
-            p1Card.classList.remove('winner-glow');
-            p2Card.classList.remove('winner-glow');
+  function requestReset() {
+    sendMsg({ type: 'reset' });
+    resetLocalRound();
+  }
 
-            if (localState.turn === 'p1') {
-                resultContainer.classList.add('hidden');
-                choiceButtons.forEach(btn => {
-                    btn.disabled = false;
-                    btn.classList.remove('choice-selected');
-                });
-                statusBanner.textContent = gameMode === 'cpu'
-                    ? '準備好囉！請選擇你的出拳！'
-                    : `輪到「${localState.p1Name}」出拳（請對方先別看螢幕👀）`;
-                statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-indigo-50 text-indigo-700 font-bold text-sm sm:text-base inline-block';
-                choicePromptText.textContent = gameMode === 'cpu' ? '請選擇你的出拳：' : `${localState.p1Name} 請出拳：`;
+  function resetLocalRound() {
+    myMove = null;
+    oppMove = null;
+    roundScored = false;
+    renderGame();
+  }
 
-                p1ChoiceSlot.textContent = '🤔';
-                p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl';
-                p1ChoiceStatus.textContent = '思考中...';
-
-                p2ChoiceSlot.textContent = gameMode === 'cpu' ? '🤖' : '⏳';
-                p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl';
-                p2ChoiceStatus.textContent = gameMode === 'cpu' ? '等待對決' : '等待輪到';
-            } else if (localState.turn === 'p2') {
-                // 同機雙人輪到玩家 2，保密隱藏玩家 1 的選擇
-                resultContainer.classList.add('hidden');
-                choiceButtons.forEach(btn => {
-                    btn.disabled = false;
-                    btn.classList.remove('choice-selected');
-                });
-                statusBanner.textContent = `輪到「${localState.p2Name}」出拳囉！`;
-                statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-pink-50 text-pink-700 font-bold text-sm sm:text-base inline-block';
-                choicePromptText.textContent = `${localState.p2Name} 請出拳：`;
-
-                p1ChoiceSlot.textContent = '✓';
-                p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-indigo-50 border-4 border-indigo-400 flex items-center justify-center text-4xl sm:text-5xl font-black text-indigo-600 shadow-md';
-                p1ChoiceStatus.textContent = '已出拳 ✓';
-
-                p2ChoiceSlot.textContent = '🤔';
-                p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-pink-50 border-4 border-dashed border-pink-300 flex items-center justify-center text-5xl sm:text-6xl';
-                p2ChoiceStatus.textContent = '請出拳...';
-            } else if (localState.turn === 'result') {
-                choiceButtons.forEach(btn => {
-                    btn.disabled = true;
-                    btn.classList.remove('choice-selected');
-                });
-                p1ChoiceSlot.textContent = CHOICES[localState.p1Choice].emoji;
-                p1ChoiceStatus.textContent = CHOICES[localState.p1Choice].name;
-                p2ChoiceSlot.textContent = CHOICES[localState.p2Choice].emoji;
-                p2ChoiceStatus.textContent = CHOICES[localState.p2Choice].name;
-
-                resultContainer.classList.remove('hidden');
-                rematchBtn.disabled = false;
-                rematchBtn.textContent = '🔄 再來一局';
-                rematchStatusText.classList.add('hidden');
-
-                if (localState.lastWinner === 'draw') {
-                    statusBanner.textContent = '旗鼓相當，平手！';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm sm:text-base inline-block';
-                    resultBadge.textContent = '🤝 平手！';
-                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-slate-200 text-slate-800';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-400 flex items-center justify-center text-5xl sm:text-6xl animate-pop';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-400 flex items-center justify-center text-5xl sm:text-6xl animate-pop';
-                    playTone('draw');
-                } else if (localState.lastWinner === 'p1') {
-                    statusBanner.textContent = `恭喜 ${localState.p1Name} 獲勝！`;
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-amber-100 text-amber-800 font-bold text-sm sm:text-base inline-block';
-                    resultBadge.textContent = gameMode === 'cpu' ? '🎉 你贏了！' : `🎉 ${localState.p1Name} 獲勝！`;
-                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-5xl sm:text-6xl shadow-lg animate-pop';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-300 flex items-center justify-center text-5xl sm:text-6xl opacity-75';
-                    p1Card.classList.add('winner-glow');
-                    playTone('win');
-                } else {
-                    statusBanner.textContent = gameMode === 'cpu' ? '電腦獲勝！再挑戰一次吧！' : `恭喜 ${localState.p2Name} 獲勝！`;
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-rose-50 text-rose-700 font-bold text-sm sm:text-base inline-block';
-                    resultBadge.textContent = gameMode === 'cpu' ? '😢 電腦贏了' : `🎉 ${localState.p2Name} 獲勝！`;
-                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-rose-100 text-rose-700';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-300 flex items-center justify-center text-5xl sm:text-6xl opacity-75';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-5xl sm:text-6xl shadow-lg animate-pop';
-                    p2Card.classList.add('winner-glow');
-                    playTone(gameMode === 'cpu' ? 'lose' : 'win');
-                }
-            }
-        }
-
-        function handleLocalChoice(choice) {
-            playTone('click');
-            if (gameMode === 'cpu') {
-                localState.p1Choice = choice;
-                localState.p2Choice = CHOICE_KEYS[Math.floor(Math.random() * 3)];
-                resolveLocalRound();
-            } else if (gameMode === 'local') {
-                if (localState.turn === 'p1') {
-                    localState.p1Choice = choice;
-                    localState.turn = 'p2';
-                    renderLocalGame();
-                } else if (localState.turn === 'p2') {
-                    localState.p2Choice = choice;
-                    resolveLocalRound();
-                }
-            }
-        }
-
-        function resolveLocalRound() {
-            const c1 = localState.p1Choice;
-            const c2 = localState.p2Choice;
-            if (c1 === c2) {
-                localState.lastWinner = 'draw';
-                localState.draws += 1;
-            } else if (CHOICES[c1].beats === c2) {
-                localState.lastWinner = 'p1';
-                localState.p1Score += 1;
-            } else {
-                localState.lastWinner = 'p2';
-                localState.p2Score += 1;
-            }
-            localState.turn = 'result';
-            renderLocalGame();
-        }
-
-        // ============================================================
-        // 5. 線上多人連線模式 (Firebase Firestore)
-        // ============================================================
-        function getRoomDocRef(roomId) {
-            return fb.doc(fb.db, 'artifacts', appId, 'public', 'data', 'rps_rooms', roomId);
-        }
-
-        async function createOnlineRoom() {
-            if (!fbAvailable || !currentUser) {
-                showToast('目前為離線狀態，無法建立線上房間', '⚠️');
-                return;
-            }
-            const nickname = nicknameInput.value.trim() || '玩家 1';
-            const roomId = generateRoomCode();
-            try {
-                await fb.setDoc(getRoomDocRef(roomId), {
-                    roomId,
-                    phase: 'waiting',
-                    createdAt: Date.now(),
-                    draws: 0,
-                    lastWinner: null,
-                    p1: { uid: currentUser.uid, name: nickname, choice: null, score: 0, rematch: false },
-                    p2: null
-                });
-                playTone('click');
-                enterOnlineRoom(roomId, 'p1');
-            } catch (err) {
-                console.error('建立房間失敗:', err);
-                showToast('建立房間失敗，請稍後再試', '❌');
-            }
-        }
-
-        async function joinOnlineRoom() {
-            if (!fbAvailable || !currentUser) {
-                showToast('目前為離線狀態，無法加入線上房間', '⚠️');
-                return;
-            }
-            const nickname = nicknameInput.value.trim() || '玩家 2';
-            const roomId = roomCodeInput.value.trim().toUpperCase();
-            if (roomId.length !== 6) {
-                showToast('請輸入完整的 6 碼房間代碼', '⚠️');
-                return;
-            }
-            try {
-                const roomRef = getRoomDocRef(roomId);
-                const snap = await fb.getDoc(roomRef);
-                if (!snap.exists()) {
-                    showToast('找不到這個房間代碼，請再確認一次', '❌');
-                    return;
-                }
-                const data = snap.data();
-                if (data.p1 && data.p1.uid === currentUser.uid) return enterOnlineRoom(roomId, 'p1');
-                if (data.p2 && data.p2.uid === currentUser.uid) return enterOnlineRoom(roomId, 'p2');
-                if (data.p1 && data.p2) {
-                    showToast('這個房間已經滿人囉（限 2 人）', '🚫');
-                    return;
-                }
-                const targetRole = !data.p2 ? 'p2' : 'p1';
-                const updates = { phase: 'playing' };
-                updates[targetRole] = { uid: currentUser.uid, name: nickname, choice: null, score: 0, rematch: false };
-                await fb.updateDoc(roomRef, updates);
-                playTone('click');
-                enterOnlineRoom(roomId, targetRole);
-            } catch (err) {
-                console.error('加入房間失敗:', err);
-                showToast('加入房間時發生錯誤', '❌');
-            }
-        }
-
-        function enterOnlineRoom(roomId, role) {
-            gameMode = 'online';
-            currentRoomId = roomId;
-            myRole = role;
-            lastOnlinePhase = null;
-
-            roomInfoBox.classList.remove('hidden');
-            localModeBadge.classList.add('hidden');
-            displayRoomCode.textContent = roomId;
-            p1RoleLabel.textContent = '我';
-            p2RoleLabel.textContent = '對手';
-            showGame();
-
-            if (unsubscribeRoom) unsubscribeRoom();
-            unsubscribeRoom = fb.onSnapshot(getRoomDocRef(roomId), (snap) => {
-                if (!snap.exists()) {
-                    showToast('房間已關閉', 'ℹ️');
-                    leaveGame();
-                    return;
-                }
-                renderOnlineGame(snap.data());
-            }, (err) => {
-                console.error('監聽房間錯誤:', err);
-                showToast('連線中斷，請重新整理頁面', '❌');
-            });
-        }
-
-        function renderOnlineGame(data) {
-            const me = data[myRole];
-            const oppRole = myRole === 'p1' ? 'p2' : 'p1';
-            const opp = data[oppRole];
-
-            const count = (data.p1 ? 1 : 0) + (data.p2 ? 1 : 0);
-            playerCountBadge.textContent = `👥 ${count}/2 人`;
-            playerCountBadge.className = count === 2
-                ? 'text-xs font-bold px-2.5 py-1.5 rounded-full bg-emerald-100 text-emerald-800'
-                : 'text-xs font-bold px-2.5 py-1.5 rounded-full bg-amber-100 text-amber-800';
-
-            p1NameDisplay.textContent = me ? me.name : '我';
-            p1ScoreDisplay.textContent = me ? me.score : 0;
-            drawScoreDisplay.textContent = data.draws || 0;
-
-            p1Card.classList.remove('winner-glow');
-            p2Card.classList.remove('winner-glow');
-
-            if (!opp) {
-                p2NameDisplay.textContent = '等待加入...';
-                p2NameDisplay.classList.add('text-slate-400');
-                p2NameDisplay.classList.remove('text-slate-800');
-                p2ScoreDisplay.textContent = '0';
-
-                statusBanner.textContent = '等待對手加入... 快把房間代碼傳給朋友吧！';
-                statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-amber-50 text-amber-700 font-bold text-sm sm:text-base inline-block';
-                p1ChoiceSlot.textContent = '😊';
-                p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-indigo-50 border-4 border-indigo-200 flex items-center justify-center text-5xl sm:text-6xl';
-                p1ChoiceStatus.textContent = '準備就緒';
-                p2ChoiceSlot.textContent = '⏳';
-                p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-4xl sm:text-5xl animate-pulse';
-                p2ChoiceStatus.textContent = '等待加入...';
-
-                resultContainer.classList.add('hidden');
-                choiceButtons.forEach(btn => { btn.disabled = true; btn.classList.remove('choice-selected'); });
-                lastOnlinePhase = data.phase;
-                return;
-            }
-
-            p2NameDisplay.textContent = opp.name;
-            p2NameDisplay.classList.remove('text-slate-400');
-            p2NameDisplay.classList.add('text-slate-800');
-            p2ScoreDisplay.textContent = opp.score;
-
-            if (data.phase === 'playing') {
-                resultContainer.classList.add('hidden');
-                choicePromptText.textContent = '請選擇你的出拳：';
-                choiceButtons.forEach(btn => {
-                    btn.disabled = !!me.choice;
-                    btn.classList.toggle('choice-selected', me.choice === btn.dataset.choice);
-                });
-
-                if (me.choice) {
-                    p1ChoiceSlot.textContent = CHOICES[me.choice].emoji;
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-indigo-50 border-4 border-indigo-400 flex items-center justify-center text-5xl sm:text-6xl shadow-md';
-                    p1ChoiceStatus.textContent = `已出「${CHOICES[me.choice].name}」✓`;
-                } else {
-                    p1ChoiceSlot.textContent = '🤔';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-5xl sm:text-6xl';
-                    p1ChoiceStatus.textContent = '尚未出拳';
-                }
-
-                // 保密機制：只顯示「已出拳 ✓」，不透露內容
-                if (opp.choice) {
-                    p2ChoiceSlot.textContent = '✓';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-pink-50 border-4 border-pink-400 flex items-center justify-center text-4xl sm:text-5xl font-black text-pink-600 shadow-md';
-                    p2ChoiceStatus.textContent = '已出拳 ✓';
-                } else {
-                    p2ChoiceSlot.textContent = '💭';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-dashed border-slate-300 flex items-center justify-center text-4xl sm:text-5xl animate-pulse';
-                    p2ChoiceStatus.textContent = '思考中...';
-                }
-
-                if (me.choice && !opp.choice) {
-                    statusBanner.textContent = '你已出拳，等待對手...';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-indigo-50 text-indigo-700 font-bold text-sm sm:text-base inline-block';
-                } else if (!me.choice && opp.choice) {
-                    statusBanner.textContent = '對手已出拳！換你出拳囉！';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-pink-50 text-pink-700 font-bold text-sm sm:text-base inline-block animate-pulse';
-                } else {
-                    statusBanner.textContent = '雙方已就緒，請出拳！';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-emerald-50 text-emerald-700 font-bold text-sm sm:text-base inline-block';
-                }
-            } else if (data.phase === 'result') {
-                choiceButtons.forEach(btn => {
-                    btn.disabled = true;
-                    btn.classList.toggle('choice-selected', me.choice === btn.dataset.choice);
-                });
-                p1ChoiceSlot.textContent = CHOICES[me.choice].emoji;
-                p1ChoiceStatus.textContent = CHOICES[me.choice].name;
-                p2ChoiceSlot.textContent = CHOICES[opp.choice].emoji;
-                p2ChoiceStatus.textContent = CHOICES[opp.choice].name;
-                resultContainer.classList.remove('hidden');
-
-                const winner = data.lastWinner;
-                if (winner === 'draw') {
-                    statusBanner.textContent = '旗鼓相當，平手！';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm sm:text-base inline-block';
-                    resultBadge.textContent = '🤝 平手！';
-                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-slate-200 text-slate-800';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-400 flex items-center justify-center text-5xl sm:text-6xl animate-pop';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-400 flex items-center justify-center text-5xl sm:text-6xl animate-pop';
-                    if (lastOnlinePhase !== 'result') playTone('draw');
-                } else if (winner === myRole) {
-                    statusBanner.textContent = '太棒了！你獲得勝利！';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-amber-100 text-amber-800 font-bold text-sm sm:text-base inline-block';
-                    resultBadge.textContent = '🎉 你贏了！';
-                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-5xl sm:text-6xl shadow-lg animate-pop';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-300 flex items-center justify-center text-5xl sm:text-6xl opacity-75';
-                    p1Card.classList.add('winner-glow');
-                    if (lastOnlinePhase !== 'result') playTone('win');
-                } else {
-                    statusBanner.textContent = '惜敗！下一局贏回來！';
-                    statusBanner.className = 'mb-6 py-2 px-4 rounded-2xl bg-rose-50 text-rose-700 font-bold text-sm sm:text-base inline-block';
-                    resultBadge.textContent = '😢 你輸了';
-                    resultBadge.className = 'inline-block px-6 py-2 rounded-2xl text-2xl sm:text-3xl font-black shadow-md mb-4 bg-rose-100 text-rose-700';
-                    p1ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-100 border-4 border-slate-300 flex items-center justify-center text-5xl sm:text-6xl opacity-75';
-                    p2ChoiceSlot.className = 'w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-5xl sm:text-6xl shadow-lg animate-pop';
-                    p2Card.classList.add('winner-glow');
-                    if (lastOnlinePhase !== 'result') playTone('lose');
-                }
-
-                if (me.rematch) {
-                    rematchBtn.disabled = true;
-                    rematchBtn.textContent = '⏳ 等待對手確認...';
-                    rematchStatusText.classList.remove('hidden');
-                } else {
-                    rematchBtn.disabled = false;
-                    rematchBtn.textContent = opp.rematch ? '🔥 對手已準備！再來一局' : '🔄 再來一局';
-                    rematchStatusText.classList.add('hidden');
-                }
-            }
-            lastOnlinePhase = data.phase;
-        }
-
-        async function handleOnlineChoice(choice) {
-            if (!fbAvailable || !currentRoomId || !myRole) return;
-            playTone('click');
-            try {
-                const roomRef = getRoomDocRef(currentRoomId);
-                const snap = await fb.getDoc(roomRef);
-                if (!snap.exists()) return;
-                const data = snap.data();
-                if (data.phase !== 'playing' || !data.p1 || !data.p2 || data[myRole].choice) return;
-
-                const oppRole = myRole === 'p1' ? 'p2' : 'p1';
-                const oppChoice = data[oppRole].choice;
-                const updates = {};
-                updates[`${myRole}.choice`] = choice;
-
-                if (oppChoice) {
-                    let winner = 'draw';
-                    if (choice === oppChoice) {
-                        updates.draws = (data.draws || 0) + 1;
-                    } else if (CHOICES[choice].beats === oppChoice) {
-                        winner = myRole;
-                        updates[`${myRole}.score`] = (data[myRole].score || 0) + 1;
-                    } else {
-                        winner = oppRole;
-                        updates[`${oppRole}.score`] = (data[oppRole].score || 0) + 1;
-                    }
-                    updates.phase = 'result';
-                    updates.lastWinner = winner;
-                }
-                await fb.updateDoc(roomRef, updates);
-            } catch (err) {
-                console.error('線上出拳失敗:', err);
-                showToast('出拳傳送失敗，請重試', '❌');
-            }
-        }
-
-        async function handleRematch() {
-            playTone('click');
-            if (gameMode === 'cpu' || gameMode === 'local') {
-                localState.p1Choice = null;
-                localState.p2Choice = null;
-                localState.lastWinner = null;
-                localState.turn = 'p1';
-                renderLocalGame();
-                return;
-            }
-            if (gameMode === 'online' && fbAvailable && currentRoomId) {
-                try {
-                    const roomRef = getRoomDocRef(currentRoomId);
-                    const snap = await fb.getDoc(roomRef);
-                    if (!snap.exists()) return;
-                    const data = snap.data();
-                    const oppRole = myRole === 'p1' ? 'p2' : 'p1';
-                    if (data[oppRole] && data[oppRole].rematch) {
-                        await fb.updateDoc(roomRef, {
-                            phase: 'playing',
-                            lastWinner: null,
-                            'p1.choice': null,
-                            'p1.rematch': false,
-                            'p2.choice': null,
-                            'p2.rematch': false
-                        });
-                    } else {
-                        const updates = {};
-                        updates[`${myRole}.rematch`] = true;
-                        await fb.updateDoc(roomRef, updates);
-                    }
-                } catch (err) {
-                    console.error('再來一局失敗:', err);
-                }
-            }
-        }
-
-        async function leaveGame() {
-            playTone('click');
-            if (gameMode === 'online' && unsubscribeRoom) {
-                unsubscribeRoom();
-                unsubscribeRoom = null;
-            }
-            if (gameMode === 'online' && fbAvailable && currentRoomId && myRole) {
-                try {
-                    const updates = { phase: 'waiting', lastWinner: null };
-                    updates[myRole] = null;
-                    await fb.updateDoc(getRoomDocRef(currentRoomId), updates);
-                } catch (e) { /* 忽略 */ }
-            }
-            gameMode = null;
-            currentRoomId = null;
-            myRole = null;
-            lastOnlinePhase = null;
-            showLobby();
-        }
-
-        // ============================================================
-        // 6. 事件綁定與啟動
-        // ============================================================
-        document.getElementById('randomNameBtn').addEventListener('click', () => {
-            nicknameInput.value = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
-            playTone('click');
-        });
-        createRoomBtn.addEventListener('click', createOnlineRoom);
-        joinRoomBtn.addEventListener('click', joinOnlineRoom);
-        roomCodeInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') joinOnlineRoom();
-        });
-        document.getElementById('playCpuBtn').addEventListener('click', () => startLocalMode('cpu'));
-        document.getElementById('playLocalBtn').addEventListener('click', () => startLocalMode('local'));
-
-        document.getElementById('copyCodeBtn').addEventListener('click', () => {
-            if (currentRoomId) copyToClipboard(currentRoomId, `已複製房間代碼：${currentRoomId}`);
-        });
-        document.getElementById('copyLinkBtn').addEventListener('click', () => {
-            if (!currentRoomId) return;
-            try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('room', currentRoomId);
-                copyToClipboard(url.toString(), '已複製分享連結！');
-            } catch (e) {
-                copyToClipboard(currentRoomId, `已複製房間代碼：${currentRoomId}`);
-            }
-        });
-        document.getElementById('leaveGameBtn').addEventListener('click', leaveGame);
-        rematchBtn.addEventListener('click', handleRematch);
-
-        choiceButtons.forEach(btn => {
-            btn.addEventListener('click', () => {
-                const choice = btn.dataset.choice;
-                if (gameMode === 'online') handleOnlineChoice(choice);
-                else handleLocalChoice(choice);
-            });
-        });
-
-        document.getElementById('soundToggleBtn').addEventListener('click', () => {
-            soundEnabled = !soundEnabled;
-            document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
-            document.getElementById('soundText').textContent = soundEnabled ? '音效開' : '音效關';
-            if (soundEnabled) playTone('click');
-        });
-
-        // 背景非同步嘗試連線 Firebase，絕不卡住畫面
-        initFirebaseSafely();
-    </script>
+  function leaveRoom() {
+    sendMsg({ type: 'leave' });
+    if (client) client.end();
+    location.reload();
+  }
+</script>
 </body>
 </html>
