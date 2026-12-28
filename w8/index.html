@@ -4,9 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>🎀 軟萌猜拳大對決 🐾</title>
-  <!-- 引入可愛圓體字型 -->
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
-  <!-- 引入 PeerJS (免後台直接 P2P 連線) -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -132,7 +130,6 @@
 <div class="container">
   <h1>🎀 軟萌猜拳大對決 🐾</h1>
 
-  <!-- 1. 大廳畫面 -->
   <div id="lobby">
     <p style="color: var(--muted); font-size: 0.95rem; margin-bottom: 4px;">免註冊、直接連線！快找朋友玩吧 ✨</p>
     <div class="lobby-group">
@@ -147,7 +144,6 @@
     <p id="lobby-error" style="color: #f43f5e; font-size: 0.9rem; font-weight: 700; min-height: 20px; margin-top: 12px;"></p>
   </div>
 
-  <!-- 2. 遊戲畫面 -->
   <div id="game" class="hidden">
     <div class="room-badge">🔑 房間代碼：<span id="display-room-id"></span></div>
 
@@ -185,13 +181,23 @@
 </div>
 
 <script>
-  // 加上專屬前綴，避免和其他人撞房號
   const PREFIX = 'cute-rps-game-2026-';
   const EMOJIS = { rock: '✊', paper: '✋', scissors: '✌️' };
 
+  const peerConfig = {
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:global.stun.twilio.com:3478' }
+      ]
+    }
+  };
+
   let peer = null;
   let conn = null;
-  let myRole = null; // 'host' 或 'guest'
+  let myRole = null;
   let roomId = '';
 
   let isConnected = false;
@@ -211,14 +217,13 @@
     document.getElementById('join-btn').disabled = disabled;
   }
 
-  // 建立房間 (房主)
   function createRoom() {
     setLobbyError('正在建立可愛房間中...');
     setLobbyButtons(true);
     roomId = Math.floor(100000 + Math.random() * 900000).toString();
     myRole = 'host';
 
-    peer = new Peer(PREFIX + roomId);
+    peer = new Peer(PREFIX + roomId, peerConfig);
 
     peer.on('open', () => {
       enterGameUI();
@@ -226,7 +231,7 @@
 
     peer.on('connection', (connection) => {
       if (conn) {
-        connection.close(); // 已經滿人了
+        connection.close();
         return;
       }
       conn = connection;
@@ -236,14 +241,13 @@
     peer.on('error', (err) => {
       setLobbyButtons(false);
       if (err.type === 'unavailable-id') {
-        createRoom(); // 萬一房號撞到就重產生
+        createRoom();
       } else {
-        setLobbyError('連線失敗，請重新整理試試看喔！');
+        setLobbyError('建立失敗：' + err.type);
       }
     });
   }
 
-  // 加入房間 (挑戰者)
   function joinRoom() {
     const inputId = document.getElementById('room-input').value.trim();
     if (inputId.length !== 6) {
@@ -256,20 +260,30 @@
     roomId = inputId;
     myRole = 'guest';
 
-    peer = new Peer(); // 挑戰者用隨機 ID
+    peer = new Peer(peerConfig);
 
     peer.on('open', () => {
-      conn = peer.connect(PREFIX + roomId);
+      conn = peer.connect(PREFIX + roomId, { reliable: true });
       setupConnection();
+
+      setTimeout(() => {
+        if (!isConnected) {
+          setLobbyButtons(false);
+          setLobbyError('連線逾時！請確認房號正確，或雙方改用同一個 Wi-Fi / 切換手機網路再試一次～');
+        }
+      }, 10000);
     });
 
-    peer.on('error', () => {
+    peer.on('error', (err) => {
       setLobbyButtons(false);
-      setLobbyError('找不到這個房間耶，確認一下房號對不對吧～');
+      if (err.type === 'peer-unavailable') {
+        setLobbyError('找不到這個房間耶，房主可能已經關閉網頁囉！');
+      } else {
+        setLobbyError('連線失敗：' + err.type);
+      }
     });
   }
 
-  // 設定連線監聽
   function setupConnection() {
     conn.on('open', () => {
       isConnected = true;
@@ -300,7 +314,6 @@
     renderGame();
   }
 
-  // 出拳
   function makeMove(choice) {
     if (!isConnected || myMove) return;
     myMove = choice;
@@ -308,7 +321,6 @@
     renderGame();
   }
 
-  // 判斷勝負
   function getResult(m1, m2) {
     if (m1 === m2) return 'draw';
     if (
@@ -319,7 +331,6 @@
     return 'lose';
   }
 
-  // 更新畫面
   function renderGame() {
     const statusEl = document.getElementById('status-text');
     const myHandEl = document.getElementById('my-hand');
@@ -342,7 +353,6 @@
       document.getElementById('btn-' + c).classList.toggle('selected', myMove === c);
     });
 
-    // 雙方都出拳了
     if (myMove && oppMove) {
       myHandEl.textContent = EMOJIS[myMove];
       oppHandEl.textContent = EMOJIS[oppMove];
@@ -373,9 +383,7 @@
         statusEl.textContent = '🥰 哇！心有靈犀平手囉！';
         statusEl.className = 'result-draw';
       }
-    } 
-    // 還沒全部出拳
-    else {
+    } else {
       roundScored = false;
       rematchBtn.classList.add('hidden');
       toggleChoiceButtons(!!myMove);
@@ -400,7 +408,6 @@
     });
   }
 
-  // 要求再玩一局
   function requestReset() {
     if (conn) conn.send({ type: 'reset' });
     resetLocalRound();
